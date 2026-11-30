@@ -173,6 +173,17 @@
             "default": 400,
             "minimum": 1
           },
+          "usage.sidebar.layout": {
+            "type": "string",
+            "enum": [
+              "default",
+              "minimal",
+              "modern",
+              "rings"
+            ],
+            "default": "default",
+            "description": "Sidebar card: how the limits are laid out (Default: a bar and a line per limit; Minimal: a line per account; Modern: a card per account; Rings: a gauge per limit)"
+          },
           "usage.sidebar.showToday": {
             "type": "boolean",
             "default": true,

@@ -29,6 +29,8 @@ export interface LiveSession {
 export interface LimitBar {
   kind: 'agent-limit' | 'project-budget' | 'global-budget' | 'claude-block' | 'budget';
   label: string;
+  /** The window or period in a word ("5h", "Week", "Day") for the sidebar's compact layouts. */
+  short?: string;
   ratio: number;
   resetsAt: number | null;
   exhaustedAt?: number | null;
@@ -165,6 +167,7 @@ export function liveSessions(db: Database, ctx: ViewContext): LiveSession[] {
 const pct = (ratio: number) => `${Math.round(ratio * 100)}%`;
 const money = (usd: number) => `$${usd.toFixed(2)}`;
 const PERIOD_LABEL: Record<string, string> = { day: 'daily', week: 'weekly', month: 'monthly', block5h: '5-hour' };
+const PERIOD_SHORT: Record<string, string> = { day: 'Day', week: 'Week', month: 'Month', block5h: '5h' };
 
 const AGENT_LABELS: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude' };
 
@@ -174,6 +177,16 @@ function windowLabel(minutes: number | null, window: string): string {
   if (minutes === 10080) return 'weekly ';
   if (minutes % 60 === 0) return `${minutes / 60}h `;
   return `${minutes}-minute `;
+}
+
+/** The window in a word: "5h", "Week", "Spend", "30m" ("Limit" when the agent did not say). */
+export function windowShort(minutes: number | null, window: string): string {
+  if (window === 'spend_limit') return 'Spend';
+  if (!minutes) return 'Limit';
+  if (minutes === 10080) return 'Week';
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
 }
 
 function budgetBar(s: BudgetStatus, kind: LimitBar['kind'], projectName: string | undefined): LimitBar {
@@ -190,6 +203,7 @@ function budgetBar(s: BudgetStatus, kind: LimitBar['kind'], projectName: string 
   return {
     kind,
     label: `${pct(s.ratio)} of ${scope}${PERIOD_LABEL[s.budget.period]} budget (${amount})`,
+    short: PERIOD_SHORT[s.budget.period],
     ratio: s.ratio,
     resetsAt: s.range.to > s.range.from ? s.range.to : null,
     exhaustedAt: s.exhaustedAt,
@@ -236,6 +250,7 @@ export function limitBars(
     const bar: LimitBar = {
       kind: 'agent-limit',
       label: `${Math.round(used)}% of ${windowLabel(l.minutes, l.window)}limit`,
+      short: windowShort(l.minutes, l.window),
       ratio: used / 100,
       resetsAt: over ? null : l.resetsAt,
       window: l.window,
@@ -282,6 +297,7 @@ export function limitBars(
       groups[3]!.push({
         kind: 'claude-block',
         label: `${pct(ratio)} of Claude 5-hour block limit`,
+        short: '5h',
         ratio,
         resetsAt: block.end,
       });

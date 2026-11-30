@@ -46,6 +46,8 @@ export interface LiveSession {
 export interface LimitBar {
   kind: string;
   label: string;
+  /** The window or period in a word ("5h", "Week", "Day"). */
+  short?: string;
   ratio: number;
   resetsAt: number | null;
   exhaustedAt?: number | null;

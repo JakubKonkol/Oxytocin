@@ -3,6 +3,25 @@
 All notable changes to Oxytocin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/)
 and the project uses [Semantic Versioning](https://semver.org/) (0.x until the plugin API is stable).
 
+## [Unreleased]
+
+### Added
+
+- **Usage → sidebar card: layouts.** *Usage → Settings → Sidebar card → Layout* (also in the card's ⋯ menu) chooses
+  how the limits are shown. With several accounts the bars, each with a line of text under it, ran together; the
+  new layouts keep every account in a block of its own:
+  - **Default** — the layout so far: a bar and a line of text per limit.
+  - **Minimal** — one line per account: its name, then each window (*5h*, *Week*) with its percentage over a hairline
+    meter, lined up in columns. Resets and the time of the reading are in the tooltip; active sessions take one
+    line each.
+  - **Modern** — a card per account with the account as a badge and the time of the reading; a row per limit with
+    its window, bar, percentage and the time to its reset.
+  - **Rings** — a tile per account with a gauge per limit (the percentage inside, the window and the time to its
+    reset under it); tiles sit side by side when the sidebar is wide enough.
+
+  In every layout a limit turns amber from 70 % and red from 90 %. Budgets and the Claude 5-hour block limit use
+  the chosen layout too.
+
 ## [0.9.17] - 2026-11-27
 
 ### Added

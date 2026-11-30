@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SIDEBAR_LAYOUT_NAMES, SIDEBAR_LAYOUTS } from '../../shared/sidebar-display';
 import { dateTime } from '../shared/format';
 import type { StatusLineStatus } from '../shared/types';
 import { useRequest, useView } from './api';
@@ -56,6 +57,13 @@ const SIDEBAR_TOGGLES: [string, string][] = [
   ['usage.sidebar.showProject', "The active project's cost"],
 ];
 
+const LAYOUT_HINTS: Record<(typeof SIDEBAR_LAYOUTS)[number], string> = {
+  default: 'a bar and a line per limit',
+  minimal: 'one line per account',
+  modern: 'a card per account',
+  rings: 'a gauge per limit',
+};
+
 /** What the sidebar card shows (`usage.sidebar.*`). */
 function SidebarCard() {
   const view = useView();
@@ -69,9 +77,26 @@ function SidebarCard() {
   };
   const stored = value('usage.sidebar.maxSessions');
   const max = typeof stored === 'number' ? stored : 4;
+  const storedLayout = value('usage.sidebar.layout');
+  const layout = SIDEBAR_LAYOUTS.find((l) => l === storedLayout) ?? 'default';
   return (
     <section data-testid="usage-sidebar-settings">
       <h3>SIDEBAR CARD</h3>
+      <label className="setting">
+        <span>Layout</span>
+        <select
+          value={layout}
+          aria-label="Sidebar card layout"
+          data-testid="usage-sidebar-layout"
+          onChange={(e) => set('usage.sidebar.layout', e.target.value)}
+        >
+          {SIDEBAR_LAYOUTS.map((l) => (
+            <option key={l} value={l}>
+              {SIDEBAR_LAYOUT_NAMES[l]} — {LAYOUT_HINTS[l]}
+            </option>
+          ))}
+        </select>
+      </label>
       {SIDEBAR_TOGGLES.map(([key, label]) => (
         <label key={key} className="setting">
           <span>{label}</span>

@@ -1,10 +1,11 @@
 import type { PluginContext, PluginView } from '@oxytocin/plugin-api';
-import { DEFAULT_SIDEBAR_DISPLAY, type SidebarDisplay } from '../shared/sidebar-display';
+import { DEFAULT_SIDEBAR_DISPLAY, SIDEBAR_LAYOUTS, type SidebarDisplay } from '../shared/sidebar-display';
 import { withCodeMapUsage } from './code-map-usage';
 import type { WorkerClient } from './worker-rpc';
 
 /** `usage.sidebar.*`: what the sidebar card shows (its ⋯ menu and the dashboard's Settings tab change them). */
 export const SIDEBAR_SETTINGS: Record<keyof SidebarDisplay, string> = {
+  layout: 'usage.sidebar.layout',
   showToday: 'usage.sidebar.showToday',
   showBurnRate: 'usage.sidebar.showBurnRate',
   showLimits: 'usage.sidebar.showLimits',
@@ -20,7 +21,9 @@ export function sidebarDisplay(get: (key: string) => unknown): SidebarDisplay {
     return typeof v === 'boolean' ? v : (DEFAULT_SIDEBAR_DISPLAY[k] as boolean);
   };
   const max = get(SIDEBAR_SETTINGS.maxSessions);
+  const layout = get(SIDEBAR_SETTINGS.layout);
   return {
+    layout: SIDEBAR_LAYOUTS.find((l) => l === layout) ?? DEFAULT_SIDEBAR_DISPLAY.layout,
     showToday: flag('showToday'),
     showBurnRate: flag('showBurnRate'),
     showLimits: flag('showLimits'),

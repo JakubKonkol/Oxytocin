@@ -1,0 +1,267 @@
+/* The sidebar card's alternative limit layouts (`usage.sidebar.layout`); colours come from the theme tokens. */
+.limits {
+  min-width: 0;
+}
+.limits .name {
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limits .detail {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.limits [data-level='warning'] {
+  --level: var(--warning);
+}
+.limits [data-level='danger'] {
+  --level: var(--danger);
+}
+
+/* Minimal: one line per account. */
+.limits-minimal {
+  display: flex;
+  flex-direction: column;
+}
+.lm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 0;
+}
+.lm-row + .lm-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.lm-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+}
+.lm-name .name {
+  flex: none;
+  max-width: 70%;
+}
+.lm-name .detail {
+  font-size: 11px;
+}
+.lm-values {
+  display: flex;
+  flex: none;
+  gap: 10px;
+}
+.lm-value {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 50px;
+}
+.lm-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+.lm-win {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.lm-pct {
+  font-size: 11px;
+  color: var(--level, var(--text-secondary));
+}
+.lm-value[data-level='danger'] .lm-pct {
+  font-weight: 600;
+}
+.lm-meter {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--bg-input);
+}
+.lm-meter > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--level, var(--accent));
+  transition: width 300ms ease;
+}
+
+/* Modern: a card per account. */
+.limits-modern {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lmo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.lmo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lmo-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+.lmo-name .name {
+  flex: none;
+  max-width: 60%;
+}
+.lmo-name .detail {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.lmo-asof {
+  flex: none;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.lmo-row {
+  display: grid;
+  grid-template-columns: 34px minmax(24px, 1fr) 34px 52px;
+  align-items: center;
+  column-gap: 8px;
+}
+.lmo-win {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.lmo-row .bar {
+  height: 5px;
+}
+.lmo-pct {
+  font-size: 11px;
+  text-align: right;
+  color: var(--level, var(--text-primary));
+}
+.lmo-reset {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  overflow: hidden;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.lmo-reset svg {
+  flex: none;
+}
+
+/* Rings: a tile per account with a gauge per limit. */
+.limits-rings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 6px;
+}
+.lr-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 8px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.lr-name {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+}
+.lr-name .name {
+  flex: none;
+  max-width: 60%;
+}
+.lr-name .detail {
+  font-size: 10px;
+}
+.lr-gauges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 4px;
+}
+.lr-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+}
+.lr-ring {
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+.lr-ring svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.lr-ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+.lr-ring .track {
+  stroke: var(--bg-input);
+}
+.lr-ring .value {
+  stroke: var(--level, var(--accent));
+  stroke-linecap: round;
+  transition: stroke-dasharray 300ms ease;
+}
+.lr-ring[data-level='ok'] .value[stroke-dasharray^='0 '] {
+  stroke-linecap: butt;
+}
+.lr-pct {
+  position: relative;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--level, var(--text-primary));
+}
+.lr-win {
+  margin-top: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.lr-reset {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-meter > span,
+  .lr-ring .value {
+    transition: none;
+  }
+}

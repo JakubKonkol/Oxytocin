@@ -178,6 +178,8 @@ describe('Usage Monitor UI glue', () => {
     expect(model.display).toMatchObject({ showSessions: false, showToday: true, maxSessions: 20 });
     await handlers.get('display.set')!({ key: 'showSessions', value: true });
     expect(s.update).toHaveBeenCalledWith('usage.sidebar.showSessions', true);
+    await handlers.get('display.set')!({ key: 'layout', value: 'modern' });
+    expect(s.update).toHaveBeenCalledWith('usage.sidebar.layout', 'modern');
     await expect(Promise.resolve(handlers.get('display.set')!({ key: 'constructor', value: 1 }))).rejects.toThrow(
       /cannot be changed/,
     );
@@ -186,6 +188,7 @@ describe('Usage Monitor UI glue', () => {
 
   it('reads the display options with defaults for missing or invalid values', () => {
     expect(sidebarDisplay(() => undefined)).toEqual({
+      layout: 'default',
       showToday: true,
       showBurnRate: true,
       showLimits: true,
@@ -198,5 +201,8 @@ describe('Usage Monitor UI glue', () => {
         k === 'usage.sidebar.showLimits' ? 'no' : k === 'usage.sidebar.maxSessions' ? 0 : undefined,
       ),
     ).toMatchObject({ showLimits: true, maxSessions: 1 });
+    // A known layout is kept; anything else falls back to the default one.
+    expect(sidebarDisplay((k) => (k === 'usage.sidebar.layout' ? 'rings' : undefined)).layout).toBe('rings');
+    expect(sidebarDisplay((k) => (k === 'usage.sidebar.layout' ? 'fancy' : undefined)).layout).toBe('default');
   });
 });

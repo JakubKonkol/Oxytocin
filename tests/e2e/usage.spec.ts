@@ -258,6 +258,27 @@ test('Usage Monitor: Claude subscription limits through the Claude Code status l
     // The main account keeps its own numbers.
     await expect(mainLimits).toContainText('24% of 5h limit');
 
+    // Settings → Sidebar card → Layout: the other layouts keep every account in a block of its own, with each
+    // limit's window and percentage (75 % is a warning).
+    const layoutSelect = dashboard.getByTestId('usage-sidebar-layout');
+    for (const layout of ['minimal', 'modern', 'rings']) {
+      await layoutSelect.selectOption(layout);
+      await expect(sidebar.getByTestId('usage-limits')).toHaveAttribute('data-layout', layout);
+      const mainBars = mainLimits.getByTestId('usage-subscription-limit');
+      await expect(mainBars).toHaveCount(2);
+      await expect(mainBars.nth(0)).toContainText('5h');
+      await expect(mainBars.nth(0)).toContainText('24%');
+      await expect(mainBars.nth(1)).toContainText('Week');
+      await expect(mainBars.nth(1)).toContainText('41%');
+      await expect(workLimits).toContainText('Work');
+      await expect(workLimits.getByTestId('usage-subscription-limit')).toContainText('75%');
+      await expect(workLimits.locator('[data-level="warning"]').first()).toBeVisible();
+    }
+    await expect(sidebar.getByTestId('usage-card')).toHaveAttribute('data-layout', 'rings');
+    await layoutSelect.selectOption('default');
+    await expect(sidebar.getByTestId('usage-limits')).toHaveCount(0);
+    await expect(bars.nth(0)).toContainText('24% of 5h limit');
+
     // Turning it off restores the previous status line.
     await section.getByLabel('Show Claude subscription limits').uncheck();
     await expect

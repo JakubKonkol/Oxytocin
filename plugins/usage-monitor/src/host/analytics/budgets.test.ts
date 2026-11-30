@@ -209,11 +209,11 @@ describe('sidebar model', () => {
     // API billing: the plan limits are shown per account, not in the status bar.
     expect(engine.sidebar().subscriptionLimits).toEqual([]);
     expect(engine.sidebar().limit).toBeNull();
-    expect(engine.sidebar().accountLimits[0]!.bars.map((b) => [b.window, b.label, b.resetsAt])).toEqual([
-      ['five_hour', '24% of 5h limit', now + 3_600_000],
+    expect(engine.sidebar().accountLimits[0]!.bars.map((b) => [b.window, b.label, b.short, b.resetsAt])).toEqual([
+      ['five_hour', '24% of 5h limit', '5h', now + 3_600_000],
       // Started over since the reading.
-      ['five_hour_old', '0% of 5h limit', null],
-      ['seven_day', '41% of weekly limit', now + 3 * 86_400_000],
+      ['five_hour_old', '0% of 5h limit', '5h', null],
+      ['seven_day', '41% of weekly limit', 'Week', now + 3 * 86_400_000],
     ]);
 
     engine.setSettings({ billing: { 'claude-code': 'subscription' } });

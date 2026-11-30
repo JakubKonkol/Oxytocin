@@ -15,7 +15,14 @@ import {
   tokens,
   usd,
 } from './shared/format';
-import { DEFAULT_SIDEBAR_DISPLAY, type SidebarDisplay } from '../shared/sidebar-display';
+import {
+  DEFAULT_SIDEBAR_DISPLAY,
+  SIDEBAR_LAYOUT_NAMES,
+  SIDEBAR_LAYOUTS,
+  type SidebarDisplay,
+} from '../shared/sidebar-display';
+import { LimitLayout } from './sidebar-limits';
+import { limitGroups } from './shared/limits';
 import type { LimitBar, LiveSession, Progress, SidebarModel, SourceStatus } from './shared/types';
 
 const COMPACT_HEIGHT = 120;
@@ -54,20 +61,25 @@ function Session({
   now,
   onOpen,
   showCost,
+  dense,
 }: {
   s: LiveSession;
   now: number;
   onOpen: (s: LiveSession) => void;
   showCost: boolean;
+  /** One line: the tokens, state and duration move to the tooltip (the Minimal layout). */
+  dense?: boolean;
 }) {
   const state = s.state ?? (now - s.lastEventAt < 60_000 ? 'working' : 'idle');
+  const meta = `${tokens(s.tokens)} tokens · ${STATE_LABELS[state] ?? state} · ${duration(now - s.startedAt)}`;
+  const action = s.terminalId ? 'Show terminal' : 'Show session details';
   return (
     <button
       type="button"
       className="session"
       data-testid="usage-session"
       onClick={() => onOpen(s)}
-      title={s.terminalId ? 'Show terminal' : 'Show session details'}
+      title={dense ? `${meta}\n${action}` : action}
     >
       <div className="title">
         <span className="dot" data-state={state} />
@@ -77,9 +89,7 @@ function Session({
         </span>
         {showCost && <span className="mono">{usd(s.costUsd, { approx: s.approximate, unknown: s.unknownCost })}</span>}
       </div>
-      <div className="meta">
-        {tokens(s.tokens)} tokens · {STATE_LABELS[state] ?? state} · {duration(now - s.startedAt)}
-      </div>
+      {!dense && <div className="meta">{meta}</div>}
     </button>
   );
 }
@@ -193,6 +203,12 @@ function App() {
           id: `toggle:${key}`,
           label: `${display[key] ? 'Hide' : 'Show'} ${label}`,
         })),
+        { id: 'sep2', label: '', separator: true },
+        ...SIDEBAR_LAYOUTS.map((l) => ({
+          id: `layout:${l}`,
+          label: `${SIDEBAR_LAYOUT_NAMES[l]} layout${l === display.layout ? ' (current)' : ''}`,
+          disabled: l === display.layout,
+        })),
       ],
       { x: e.clientX, y: e.clientY },
     );
@@ -208,6 +224,8 @@ function App() {
       const key = choice.slice('toggle:'.length) as keyof SidebarDisplay;
       void view.request('display.set', { key, value: !display[key] });
     }
+    if (choice?.startsWith('layout:'))
+      void view.request('display.set', { key: 'layout', value: choice.slice('layout:'.length) });
   };
 
   if (!model) return <div className="card muted">Loading…</div>;
@@ -223,6 +241,7 @@ function App() {
       <MenuButton onClick={(e) => void menu(e)} />
     </>
   );
+  const layout = display.layout ?? 'default';
   // Plan limits per account: a heading per account ("Claude (main)"), then its windows.
   const accountLimits = (model.accountLimits ?? []).map((group) => (
     <div
@@ -240,7 +259,7 @@ function App() {
   ));
   const hasPlanLimits = accountLimits.length > 0;
   return (
-    <div className={`card${compact ? ' compact' : ''}`} data-testid="usage-card">
+    <div className={`card${compact ? ' compact' : ''}`} data-testid="usage-card" data-layout={layout}>
       {refreshError && (
         <p role="alert" className="muted">
           {refreshError}
@@ -318,7 +337,10 @@ function App() {
           Indexing history… {Math.round((progress.done / Math.max(1, progress.total)) * 100)}%
         </div>
       )}
-      {display.showLimits && accountLimits}
+      {display.showLimits && layout === 'default' && accountLimits}
+      {display.showLimits && layout !== 'default' && (
+        <LimitLayout layout={layout} now={model.now} groups={limitGroups(model, model.hasData)} />
+      )}
       {display.showLimits && !showCost && !hasPlanLimits && (
         <div className="muted" data-testid="usage-subscription-hint">
           Subscription billing: costs are hidden.{' '}
@@ -331,7 +353,7 @@ function App() {
         <Empty sources={sources} />
       ) : (
         <>
-          {display.showLimits && limit && (
+          {display.showLimits && layout === 'default' && limit && (
             <Limit
               bar={limit}
               now={model.now}
@@ -343,7 +365,14 @@ function App() {
             <div className="hide-compact" data-testid="usage-sessions">
               <div className="heading">ACTIVE SESSIONS</div>
               {model.sessions.slice(0, display.maxSessions).map((s) => (
-                <Session key={s.sessionId} s={s} now={model.now} onOpen={openSession} showCost={showCost} />
+                <Session
+                  key={s.sessionId}
+                  s={s}
+                  now={model.now}
+                  onOpen={openSession}
+                  showCost={showCost}
+                  dense={layout === 'minimal'}
+                />
               ))}
             </div>
           )}
