@@ -3,6 +3,15 @@
 All notable changes to Oxytocin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/)
 and the project uses [Semantic Versioning](https://semver.org/) (0.x until the plugin API is stable).
 
+## [Unreleased]
+
+### Fixed
+
+- **Scratchpad: a new line stays in view.** In a scratchpad long enough to scroll, pressing Enter in a list (`-`,
+  `1.`, `- [ ]`, `>`) added the next item below the visible part, so you had to scroll down by hand; the formatting
+  toolbar could leave its change out of view the same way. The scratchpad now scrolls to the caret, and typing at
+  the end keeps it scrolled to the bottom.
+
 ## [0.9.18] - 2026-11-30
 
 ### Added

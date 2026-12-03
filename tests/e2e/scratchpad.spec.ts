@@ -144,3 +144,52 @@ test('the scratchpad can be kept per project and shared again after a confirmati
     await app.close();
   }
 });
+
+test('enter in a long scratchpad keeps the new line in view, also when it continues a list', async () => {
+  const { app, win } = await launchApp({ secondarySidebar: true });
+  try {
+    await waitForTerminal(win);
+    const input = win.getByTestId('scratchpad-input');
+    await input.fill(Array.from({ length: 200 }, (_, i) => `- item ${i + 1}`).join('\n'));
+    const scroll = () =>
+      input.evaluate((el: HTMLTextAreaElement) => ({
+        top: el.scrollTop,
+        // Pixels of text below the visible part (0: scrolled to the bottom).
+        below: el.scrollHeight - el.clientHeight - el.scrollTop,
+        caretAtEnd: el.selectionEnd === el.value.length,
+      }));
+
+    // In the middle: the caret on the last visible line (moved there from the top, so it sits at the bottom edge).
+    await input.evaluate((el: HTMLTextAreaElement) => {
+      el.scrollTop = 0;
+      const end = el.value.indexOf('\n', el.value.indexOf('- item 100'));
+      el.setSelectionRange(end, end);
+    });
+    await input.press('End');
+    const before = await scroll();
+    expect(before.top).toBeGreaterThan(0);
+    await input.press('Enter');
+    await expect(input).toHaveValue(/- item 100\n- \n- item 101/);
+    // The continued list item is a line below: scrolled to it.
+    await expect.poll(async () => (await scroll()).top).toBeGreaterThan(before.top);
+
+    // At the end: every new line, continued list item or plain text, keeps the textarea scrolled to the bottom.
+    await input.press('Control+End');
+    for (let i = 0; i < 3; i++) {
+      await input.press('Enter');
+      await expect.poll(scroll).toEqual(expect.objectContaining({ below: 0, caretAtEnd: true }));
+      await input.pressSequentially(`next ${i}`);
+      await expect.poll(scroll).toEqual(expect.objectContaining({ below: 0, caretAtEnd: true }));
+    }
+    await input.press('Enter');
+    await input.press('Enter'); // An empty item ends the list.
+    for (let i = 0; i < 3; i++) {
+      await input.press('Enter');
+      await input.pressSequentially(`plain ${i}`);
+      await expect.poll(scroll).toEqual(expect.objectContaining({ below: 0, caretAtEnd: true }));
+    }
+    await expect(input).toHaveValue(/- next 2\n\nplain 0\nplain 1\nplain 2$/);
+  } finally {
+    await app.close();
+  }
+});

@@ -37,6 +37,7 @@ import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { Tooltip } from '../../ui/Tooltip';
 import { openSettingsEditor } from '../settings/SettingsPanel';
+import { revealCaret } from './caret';
 import {
   codeBlock,
   continueList,
@@ -390,10 +391,15 @@ function applyToTextarea(el: HTMLTextAreaElement, change: TextChange, setText: (
       : change.from === change.to || document.execCommand('delete');
   if (!done) {
     setText(el.value.slice(0, change.from) + change.insert + el.value.slice(change.to));
-    requestAnimationFrame(() => el.setSelectionRange(change.selStart, change.selEnd));
+    requestAnimationFrame(() => {
+      el.setSelectionRange(change.selStart, change.selEnd);
+      revealCaret(el);
+    });
     return;
   }
   el.setSelectionRange(change.selStart, change.selEnd);
+  // Inserted text does not scroll the textarea: a list continued on Enter would add its line out of view.
+  revealCaret(el);
 }
 
 /**
@@ -506,7 +512,11 @@ export function ScratchpadEditor({ actions }: { actions?: ReactNode }) {
         spellCheck={settings.spellCheck}
         wrap={settings.wordWrap ? 'soft' : 'off'}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          // Typing at the end keeps the textarea scrolled to the bottom (with its padding).
+          if (e.target.selectionEnd === e.target.value.length) revealCaret(e.target);
+        }}
         onKeyDown={onKeyDown}
         style={{
           fontFamily: FONT_FAMILIES[settings.fontFamily],
