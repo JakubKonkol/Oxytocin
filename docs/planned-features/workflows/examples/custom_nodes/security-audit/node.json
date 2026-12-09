@@ -1,0 +1,50 @@
+{
+  "id": "custom.security-audit",
+  "version": 1,
+  "title": "Security audit",
+  "category": "Custom",
+  "description": "Audits the uncommitted changes for security problems and returns a verdict, so it can gate a loop like Review.",
+  "color": "red",
+  "inputs": [
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "The uncommitted changes to audit" },
+    {
+      "name": "spec",
+      "label": "Spec",
+      "type": "DOCUMENT",
+      "required": false,
+      "description": "What the changes are meant to do (threat context)"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "audit",
+      "label": "Audit",
+      "type": "REVIEW",
+      "keep": true,
+      "description": "Security findings with a verdict",
+      "sections": ["## Verdict", "## Attack surface", "## Findings"]
+    },
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "The audited changes, passed through" }
+  ],
+  "widgets": [
+    {
+      "name": "standard",
+      "label": "Checklist",
+      "kind": "select",
+      "options": [
+        { "value": "owasp", "label": "OWASP Top 10" },
+        { "value": "electron", "label": "Electron security checklist" },
+        { "value": "both", "label": "Both" }
+      ],
+      "default": "both"
+    }
+  ],
+  "executor": {
+    "kind": "agent",
+    "skill": "skill.md",
+    "access": "read-only",
+    "verdict": true,
+    "defaults": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "high" }
+  },
+  "bypass": { "changes": "changes" }
+}

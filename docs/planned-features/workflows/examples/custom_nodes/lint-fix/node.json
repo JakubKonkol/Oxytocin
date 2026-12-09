@@ -1,0 +1,27 @@
+{
+  "id": "custom.lint-fix",
+  "version": 1,
+  "title": "Lint & format",
+  "category": "Custom",
+  "description": "Runs the project's formatter and lint autofix on the working tree. A command node: no agent.",
+  "color": "teal",
+  "inputs": [
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "Runs after the writer that produced these changes" }
+  ],
+  "outputs": [
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "The changes after formatting" },
+    { "name": "result", "label": "Result", "type": "RESULT", "description": "Exit code and output of the command" }
+  ],
+  "widgets": [
+    { "name": "command", "label": "Command", "kind": "text", "default": "npm run format" }
+  ],
+  "executor": {
+    "kind": "command",
+    "command": "{{widgets.command}}",
+    "cwd": "project",
+    "timeoutSec": 600,
+    "output": { "port": "result", "from": "stdout" }
+  },
+  "writes": true,
+  "bypass": { "changes": "changes" }
+}

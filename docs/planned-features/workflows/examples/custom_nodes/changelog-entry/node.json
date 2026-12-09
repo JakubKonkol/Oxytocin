@@ -1,0 +1,32 @@
+{
+  "id": "custom.changelog-entry",
+  "version": 1,
+  "title": "Changelog entry",
+  "category": "Custom",
+  "description": "Adds an entry for the run's changes to the Unreleased section of CHANGELOG.md, following the file's style.",
+  "color": "green",
+  "inputs": [
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "The run's changes" },
+    {
+      "name": "summary",
+      "label": "Summary",
+      "type": "DOCUMENT",
+      "required": false,
+      "description": "A summary or spec to write the entry from"
+    }
+  ],
+  "outputs": [
+    { "name": "changes", "label": "Changes", "type": "CHANGESET", "description": "The changes including the CHANGELOG edit" },
+    { "name": "entry", "label": "Entry", "type": "DOCUMENT", "description": "The entry that was added" }
+  ],
+  "widgets": [
+    { "name": "file", "label": "File", "kind": "path", "mode": "file", "default": "CHANGELOG.md" }
+  ],
+  "executor": {
+    "kind": "agent",
+    "skill": "skill.md",
+    "access": "edit",
+    "defaults": { "launch": "claude-code", "model": "claude-sonnet-5-5", "effort": "low" }
+  },
+  "bypass": { "changes": "changes" }
+}
