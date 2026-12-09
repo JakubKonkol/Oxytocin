@@ -207,11 +207,11 @@ replaced by Workflows; your tasks were exported to …*.
 
 ## Stage 07 — Later work (proposals, not scheduled)
 
-- Project-scoped library (`.oxytocin/workflows/` tracked by Git) with a trust prompt for command nodes (Q2).
 - Plugin-contributed nodes: `contributes.workflowNodes` in the plugin manifest, executors in the Plugin Host with
   permissions; Plugin API minor version bump.
 - Dynamic fan-out: a *Map* node that runs a subgraph per list item (e.g. one Research per sub-question).
 - Subgraphs / components (collapse a selection into a reusable node with exposed ports).
 - Headless agent mode (`claude -p --output-format stream-json`, `codex exec`) for cheaper batch nodes.
-- An *Advisor* node and a *Lead* node (Ensemble's lead & crew as a node with delegation), if usage asks for it.
+- An *Advisor* node consulted at approvals, if usage asks for it. (A lead & crew node is not planned: owner decision
+  Q3.)
 - Triggers: run a workflow on a schedule or on an event (e.g. after a git commit).

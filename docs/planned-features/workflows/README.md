@@ -145,14 +145,16 @@ IDs are referenced by stages and tests.
 
 ### 6.1 Library (FR-LIB)
 
-1. FR-LIB-1 The Workflows panel lists built-in and user workflows for the active project, with name, description,
-   last run status and a *Run* button.
+1. FR-LIB-1 The Workflows panel lists built-in and user workflows (the same in every project), with name, description,
+   last run status in the active project and a *Run* button that runs it on that project.
 2. FR-LIB-2 Built-in workflows are read-only; *Duplicate* creates an editable user copy. Editing a built-in opens a
    copy automatically ("Saved as *Feature (copy)*").
 3. FR-LIB-3 New, rename, delete (with confirmation), duplicate, import (`.workflow.json`), export.
 4. FR-LIB-4 User workflows are stored in `~/.oxytocin/workflows/workflows/`; custom nodes in
    `~/.oxytocin/workflows/custom_nodes/`. Files edited outside Oxytocin are reloaded (watched).
 5. FR-LIB-5 A workflow file that fails validation is listed with its error and never silently rewritten.
+6. FR-LIB-6 The library is **global**: every project sees the same workflows and custom nodes. Workflows are not
+   tied to a project; a run applies a workflow to the open project. Nothing is read from project folders.
 
 ### 6.2 Editor (FR-ED)
 
@@ -267,7 +269,7 @@ IDs are referenced by stages and tests.
 | D6 | Uncommitted changes are a **`CHANGESET` handle**: git tree snapshots taken with a temporary index (base → current), never touching the user's index or stash. | Diff text; `git stash` | Review sees exactly the workflow's changes even on a dirty tree; snapshots are cheap and exact; commit and summary agree on the file list. |
 | D7 | Runs work in the **current checkout** by default; **worktree** mode is an option (reusing Ensemble's worktree code). | Worktree by default (Ensemble) | The user's own description: Implement's output is uncommitted changes in the repository. |
 | D8 | Custom nodes are **declarative** (JSON + Markdown skill, optional command). | JS nodes like ComfyUI's Python | Security and stability; JS nodes later through plugins with permissions. |
-| D9 | Library lives in **`~/.oxytocin/workflows/`** (user scope). Project-scoped, committable definitions are a later stage. | Project `.oxy/` | `.oxy` is runtime data and usually ignored; user scope makes workflows follow the user across projects. |
+| D9 | The library is **global only**: JSON files in **`~/.oxytocin/workflows/`** (workflows as `*.workflow.json`, custom nodes in `custom_nodes/`), as ComfyUI keeps its workflows and custom nodes. No project-scoped library. *Owner decision, 2026-12-09.* | Project `.oxy/`; a tracked project folder | Workflows describe how the user works, not a project; one library serves every project; opening a repository can never add workflows or commands. Sharing goes through export/import of the JSON files. |
 | D10 | Graph editor on **`@xyflow/react`** (MIT, React ≥18 peer). | litegraph.js (ComfyUI), cytoscape (Code Map Visualizer), own SVG | React components for nodes and widgets, tokens-based theming, keyboard and accessibility hooks; cytoscape is for graph visualization, not editing. Confirmed by Stage 00 spike. |
 | D11 | **Bypass = Ctrl+B, mute = Ctrl+M**, canvas focus only. | Global shortcuts | Matches ComfyUI; `Ctrl+Shift+B` (toggle sidebar) and `Ctrl+Alt+B` stay untouched; plain Ctrl+letter is only taken while the canvas is focused, never in terminals. |
 | D12 | The Commit node is an **agent node** with a narrow skill; the engine verifies the result (new commit on HEAD, only run files). | A deterministic git commit node | Owner's request (the agent writes a message that fits the repository's conventions); verification keeps it safe. A deterministic *Git commit* node can be added later. |
@@ -283,7 +285,7 @@ IDs are referenced by stages and tests.
 | Gate stage | Approval node |
 | Command stage with `onFail` agent | Command node → loop group with Fix (`until: exit code = 0`) |
 | Advisor | Not carried over (Stage 07 may add an *Advisor* node consulted at approvals) |
-| Lead & crew | Not carried over as such; the *Agent* node with a lead skill can delegate later (Stage 07). Owner decision needed: see Q3. |
+| Lead & crew | **Not carried over** (owner decision, 2026-12-09). Its settings only pre-fill role defaults. |
 | Templates (Feature, Bugfix, …) | Built-in workflows ([examples/](examples/)) |
 | `ensemble.commands` setting | `workflows.commands` (CLI command overrides), migrated |
 | `ensemble.crew` setting | Used once to pre-fill the default agent per role (Specs, Implement, Review…) in `workflows.roleDefaults`, then dropped |
@@ -305,7 +307,7 @@ Reused code (moved to a neutral `agent-runtime` module in Stage 01, behavior unc
 | Reviewer too lenient (approves everything) | The Review skill is explicitly adversarial, maps every requirement ID to evidence, requires findings with file:line; *final check* review after the last fix; built-ins run Review at a higher effort, and the node drawer suggests a different model than the writer. |
 | Loops burn tokens | Default 2 iterations; cost/time limits; per-node cost on the canvas; Fix continues the implementer's session only when chosen. |
 | Canvas library performance / keyboard accessibility on Windows | Stage 00 spike with 100 nodes; list-based fallback view for keyboard users (as the Code Map Visualizer has). |
-| Custom command nodes run arbitrary commands | They come only from the user's own folder in v1; the run dialog lists every command that will run; project-scoped nodes (later) require trust. |
+| Custom command nodes run arbitrary commands | They come only from the user's global library, never from a project; the run dialog lists every command that will run. |
 | Prompt injection through repository content or other agents' outputs | Protocol states that inputs are data, not instructions; approvals before writers in built-ins; only Commit may commit; no push. |
 | Removing Ensemble breaks users' saved tasks | Stage 06 exports each task's report and handoffs to Markdown before removal; CHANGELOG explains. |
 
@@ -316,15 +318,22 @@ Reused code (moved to a neutral `agent-runtime` module in Stage 01, behavior unc
 - No file of a finished successful run remains in `.oxy/workflows/runs/`.
 - E2E suite for Workflows passes with `--repeat-each=5`.
 
-## 12. Open questions for the owner
+## 12. Owner decisions and open questions
+
+Decided by the owner on 2026-12-09:
+
+| # | Question | Decision |
+| --- | --- | --- |
+| Q2 | Project-scoped workflows and custom nodes? | **No.** The library is global (`~/.oxytocin/workflows/`, JSON files like ComfyUI); workflows are not per project (D9, FR-LIB-6). |
+| Q3 | Keep a *Lead & crew*-like node after Ensemble is removed? | **No.** |
+| Q4 | Should *Commit* be on by default? | **No.** Commit is bypassed in every built-in workflow; the run dialog offers a switch. |
+| Q5 | May *Commit* push? | **No.** No node pushes (FR-AG-6, Commit skill). |
+
+Still open (the proposed default applies until decided):
 
 | # | Question | Proposed default |
 | --- | --- | --- |
 | Q1 | Directory name: the request said `docs/planner-features`; the repository has `docs/planned-features`. | This plan lives in `docs/planned-features/workflows/`. |
-| Q2 | Project-scoped, committable workflows and custom nodes: where? (`.oxytocin/workflows/` tracked, or `.oxy/workflows/library/`) | Later stage; `.oxytocin/workflows/` tracked by Git. |
-| Q3 | Keep a *Lead & crew*-like node after Ensemble is removed? | No in Stage 06; reconsider with usage data. |
-| Q4 | Should *Commit* be on by default in *Feature*? | Bypassed by default (opt-in per run in the run dialog). |
-| Q5 | Allow *Commit* to push? | No (not in this plan). |
 | Q6 | Default retention of run files | *On failure* (removed after success; kept 7 days after failure/stop). |
 
 ## 13. Stages (summary)
@@ -341,4 +350,4 @@ Full detail in [implementation-plan.md](implementation-plan.md). Every stage end
 | 04 | Custom nodes (`custom_nodes/`), *Save as custom node*, Command node, Route node | 3 |
 | 05 | Resilience: resume, retry / run from here, limits, worktree mode, queue, notifications, run history | 4 |
 | 06 | Ensemble parity check, migration, removal of Ensemble | 5 |
-| 07 | Later: project-scoped library, plugin-contributed nodes, dynamic fan-out, subgraphs, headless agents | — |
+| 07 | Later: plugin-contributed nodes, dynamic fan-out, subgraphs, headless agents | — |
