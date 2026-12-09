@@ -31,7 +31,7 @@ async function readLog(
     .map((l) => JSON.parse(l) as { node: string; event: string; text?: string });
 }
 
-test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with the scratchpad, revised at the approval and saves the spec', async () => {
+test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with the scratchpad, answers a question, is revised at the approval and saves the spec', async () => {
   test.setTimeout(120_000);
   const repo = await gitRepo();
   const claude = await claudeConfigDir();
@@ -42,7 +42,7 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     secondarySidebar: true,
     env: { CLAUDE_CONFIG_DIR: claude.dir, FAKE_WORKFLOW_LOG: log, FAKE_WORKFLOW_SCRIPT: join(dir, 'script.json') },
   });
-  await writeFile(join(dir, 'script.json'), '{}');
+  await writeFile(join(dir, 'script.json'), JSON.stringify({ Specs: [{ ask: 'CSV or XLSX?' }] }));
   try {
     await useFakeWorkflowClaude(win);
     await win.getByTestId('scratchpad-input').fill('Notes: users want CSV export.');
@@ -85,9 +85,17 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     await dialog.getByTestId('wf-run-start').click();
     await expect(dialog).toBeHidden();
 
-    // Run mode: the spec waits for approval; the document shows the brief with the scratchpad notes.
+    // Run mode: the agent asks a question in the needs bar and gets the answer.
     const view = panel.getByTestId('wf-run-view');
-    await expect(view).toBeVisible();
+    const question = view.locator('[data-testid="wf-need"][data-kind="question"]');
+    await expect(question).toContainText('CSV or XLSX?', { timeout: 60_000 });
+    await question.getByTestId('wf-need-answer').fill('CSV only');
+    await question.getByTestId('wf-need-send').click();
+    await expect(question).toBeHidden();
+    await expect
+      .poll(async () => (await readLog(log)).filter((e) => e.event === 'answer').map((e) => e.text ?? ''))
+      .toContainEqual(expect.stringContaining('CSV only'));
+    // The spec waits for approval; the document shows the brief with the scratchpad notes.
     await expect(view.locator('[data-testid="wf-need"][data-kind="approval"]')).toBeVisible({ timeout: 60_000 });
     await expect(view.locator('[data-testid="wf-node"][data-node-id="specs"]')).toHaveAttribute('data-status', 'done');
     // The status bar shows the active run and what it waits for.
