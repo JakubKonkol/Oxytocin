@@ -7,6 +7,9 @@ import { dismissToast, notify, notifyWithActions } from '../../ui/Toast';
 import { isTerminalVisible, revealTerminal } from './reveal';
 import { firstEnsembleNeed } from '../ensemble/EnsembleStatusItem';
 import { showEnsemble } from '../ensemble/ensemble-actions';
+import { firstWorkflowNeed } from '../workflows/WorkflowsStatusItem';
+import { showWorkflows } from '../workflows/workflows-actions';
+import { useWorkflowsStore } from '../workflows/workflows-store';
 
 /** Running terminals whose agent waits for the user, longest waiting first. */
 export function waitingTerminals(terminals: Record<string, TerminalInfo>): TerminalInfo[] {
@@ -23,6 +26,8 @@ export async function jumpToWaitingAgent(): Promise<void> {
   if (waiting.length === 0) {
     const ensemble = firstEnsembleNeed();
     if (ensemble) return showEnsemble(ensemble.projectId, ensemble.taskId);
+    const workflow = firstWorkflowNeed(useWorkflowsStore.getState().runs);
+    if (workflow) return showWorkflows(workflow.projectId, workflow.runId);
     notify('info', 'No agent is waiting for you');
     return;
   }

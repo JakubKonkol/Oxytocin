@@ -28,7 +28,8 @@ and the project uses [Semantic Versioning](https://semver.org/) (0.x until the p
     `/mcp/workflows` (`oxy_workflow_submit` and friends); their working files live in `.oxy/workflows` (ignored by
     git) and are cleaned up after the run.
   - The status bar shows the active run (its cost and how many things wait for you) and opens it; approvals and
-    questions count in the window's attention badge.
+    questions count in the window's attention badge, and Ctrl+Shift+J jumps to a run that waits for you when no agent
+    terminal does.
   - Beta limits: one run at a time per project, runs use the current checkout (no worktrees yet), no custom nodes
     yet. Ensemble stays available.
 

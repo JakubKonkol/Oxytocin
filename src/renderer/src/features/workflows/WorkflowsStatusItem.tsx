@@ -15,6 +15,14 @@ export function workflowNeedsCount(runs: Record<string, WorkflowRun>): number {
 
 export const useWorkflowNeedsCount = () => useWorkflowsStore((s) => workflowNeedsCount(s.runs));
 
+/** The oldest active run that waits for the user (Ctrl+Shift+J after waiting agents). */
+export function firstWorkflowNeed(runs: Record<string, WorkflowRun>): { projectId: string; runId: string } | null {
+  const waiting = Object.values(runs)
+    .filter((r) => isActiveRunStatus(r.status) && r.needs.length > 0)
+    .sort((a, b) => a.createdAt - b.createdAt);
+  return waiting[0] ? { projectId: waiting[0].projectId, runId: waiting[0].id } : null;
+}
+
 /** Status bar: "▶ Feature · running · $0.84 · 1 needs you" while a run is active; opens it. */
 export function WorkflowsStatusItem() {
   const runs = useWorkflowsStore((s) => s.runs);
