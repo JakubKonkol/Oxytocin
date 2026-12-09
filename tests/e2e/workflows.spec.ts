@@ -21,7 +21,9 @@ async function useFakeWorkflowClaude(win: Page): Promise<void> {
 
 const runs = (win: Page) => win.evaluate(() => window.oxy.invoke('workflows:runs', {})) as Promise<WorkflowRun[]>;
 
-async function readLog(file: string): Promise<{ node: string; event: string; text?: string; round?: number }[]> {
+async function readLog(
+  file: string,
+): Promise<{ node: string; event: string; text?: string; round?: number; args?: string[] }[]> {
   const text = await readFile(file, 'utf8').catch(() => '');
   return text
     .split('\n')
@@ -136,7 +138,7 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
   }
 });
 
-test('Workflows (beta): Review & fix loops review ⇄ fix on uncommitted changes and shows the fix as a diff', async () => {
+test('Workflows (beta): Review & fix is stopped and retried, loops review ⇄ fix on uncommitted changes and shows the fix as a diff', async () => {
   test.setTimeout(120_000);
   const repo = await gitRepo();
   await writeFile(join(repo, 'README.md'), '# Reports\n\nCSV export.\n');
@@ -146,7 +148,11 @@ test('Workflows (beta): Review & fix loops review ⇄ fix on uncommitted changes
   const script = join(dir, 'script.json');
   await writeFile(
     script,
-    JSON.stringify({ Review: [{ verdict: 'changes' }, { verdict: 'approve' }], Fix: [{ writeFile: 'fixed.txt' }] }),
+    JSON.stringify({
+      // The first review never submits: the user stops the run and retries it.
+      Review: [{ skipSubmit: true }, { verdict: 'changes' }, { verdict: 'approve' }],
+      Fix: [{ writeFile: 'fixed.txt' }],
+    }),
   );
   const { app, win } = await launchApp({
     project: repo,
@@ -170,7 +176,19 @@ test('Workflows (beta): Review & fix loops review ⇄ fix on uncommitted changes
     await dialog.getByTestId('wf-run-start').click();
 
     const view = panel.getByTestId('wf-run-view');
+    // Stop while the review works, then retry: the review starts again and resumes its Claude Code session.
+    await expect
+      .poll(async () => (await readLog(log)).some((e) => e.event === 'assignment' && e.node === 'Review'), {
+        timeout: 60_000,
+      })
+      .toBe(true);
+    await view.getByTestId('wf-run-stop').click();
+    await win.getByRole('alertdialog').getByRole('button', { name: 'Stop' }).click();
+    await expect(view).toHaveAttribute('data-status', 'stopped');
+    await view.getByTestId('wf-run-retry').click();
     await expect(view).toHaveAttribute('data-status', 'done', { timeout: 90_000 });
+    const starts = (await readLog(log)).filter((e) => e.event === 'start');
+    expect(starts.some((e) => e.args?.includes('--resume'))).toBe(true);
     // Review asked for changes once, Fix changed a file, the second review approved.
     const review = view.locator('[data-testid="wf-node"][data-node-id="review"]');
     await expect(review.getByTestId('wf-node-status')).toContainText('#2');

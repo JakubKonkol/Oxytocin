@@ -309,7 +309,7 @@ export function RunView({ run, catalog }: { run: WorkflowRun; catalog: Catalog }
             <Pause size={12} /> Pause
           </Button>
         )}
-        {(run.status === 'paused' || run.status === 'interrupted') && (
+        {run.status === 'paused' && (
           <Button size="sm" data-testid="wf-run-resume" onClick={() => void runCommand(run.id, { type: 'resume' })}>
             <Play size={12} /> Resume
           </Button>
@@ -331,9 +331,14 @@ export function RunView({ run, catalog }: { run: WorkflowRun; catalog: Catalog }
             <Square size={12} /> Stop
           </Button>
         )}
-        {run.status === 'failed' && (
-          <Button size="sm" onClick={() => void runCommand(run.id, { type: 'retry' })}>
-            <RotateCcw size={12} /> Retry failed
+        {(run.status === 'failed' || run.status === 'stopped' || run.status === 'interrupted') && (
+          <Button
+            size="sm"
+            data-testid="wf-run-retry"
+            title="Runs the failed and stopped nodes again (Claude Code sessions are resumed)"
+            onClick={() => void runCommand(run.id, { type: 'retry' })}
+          >
+            <RotateCcw size={12} /> {run.status === 'interrupted' ? 'Continue' : 'Retry'}
           </Button>
         )}
         {!run.filesRemoved && (
