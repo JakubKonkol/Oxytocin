@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AgentSpecSchema, NodeModeSchema, WorkflowRunSchema, WorkflowSchema } from '../workflows/schema';
 import { LearningOperationSchema, LearningResultSchema, LearningCheckoutSchema } from '../domain/code-map-memory';
 import { CodeMapDiagnosticsSchema, CodeMapSettingsSchema, CodeMapStatusSchema } from '../domain/code-map';
 import { AgentLaunchRequestSchema, AgentLaunchResultSchema } from '../domain/agent-launch';
@@ -515,6 +516,100 @@ export const invokeContract = {
     req: z.object({ taskId: z.string().max(64), target: z.enum(['editor', 'files']) }),
     res: z.void(),
   },
+  // ── Workflows (beta) ──
+  /** Built-in and user workflows (problems: user files that could not be read). */
+  'workflows:library': {
+    req: z.object({}),
+    res: z.object({
+      entries: z.array(z.object({ workflow: WorkflowSchema, builtin: z.boolean() })),
+      problems: z.array(z.object({ file: z.string(), error: z.string() })),
+    }),
+  },
+  'workflows:create': { req: z.object({ name: z.string().max(80) }), res: WorkflowSchema },
+  /** Saves a user workflow (validated in main; built-ins are read-only). */
+  'workflows:save': { req: z.object({ workflow: z.unknown() }), res: WorkflowSchema },
+  'workflows:delete': { req: z.object({ id: z.string().max(64) }), res: z.void() },
+  'workflows:duplicate': {
+    req: z.object({ id: z.string().max(64), name: z.string().max(80).optional() }),
+    res: WorkflowSchema,
+  },
+  /** Imports a workflow file chosen in a dialog (null: cancelled). */
+  'workflows:import': { req: z.object({}), res: WorkflowSchema.nullable() },
+  /** Exports a workflow to a file chosen in a dialog. */
+  'workflows:export': { req: z.object({ id: z.string().max(64) }), res: z.object({ saved: z.boolean() }) },
+  /** Validation with the environment (git repository, MCP server, installed CLIs). */
+  'workflows:check': {
+    req: z.object({ projectId: ProjectIdSchema, workflow: z.unknown() }),
+    res: z.array(
+      z.object({
+        severity: z.enum(['error', 'warning']),
+        message: z.string(),
+        nodeId: z.string().optional(),
+        linkId: z.string().optional(),
+        groupId: z.string().optional(),
+      }),
+    ),
+  },
+  /** Starts a run of the given workflow (the editor's current state) in a project. */
+  'workflows:run': {
+    req: z.object({
+      projectId: ProjectIdSchema,
+      workflow: z.unknown(),
+      inputs: z.record(z.string(), z.string().max(100_000)).optional(),
+      /** The project's scratchpad text now (Scratchpad nodes read this snapshot). */
+      scratchpad: z.string().max(200_000).optional(),
+      modes: z.record(z.string(), NodeModeSchema).optional(),
+      agents: z.record(z.string(), AgentSpecSchema).optional(),
+    }),
+    res: WorkflowRunSchema,
+  },
+  'workflows:runs': { req: z.object({ projectId: ProjectIdSchema.optional() }), res: z.array(WorkflowRunSchema) },
+  'workflows:command': {
+    req: z.object({
+      runId: z.string().max(64),
+      command: z.discriminatedUnion('type', [
+        z.object({ type: z.enum(['pause', 'resume', 'stop', 'continue-limit']) }),
+        z.object({ type: z.literal('retry'), key: z.string().max(200).optional() }),
+        z.object({ type: z.enum(['skip', 'remind']), key: z.string().max(200) }),
+      ]),
+    }),
+    res: z.object({ error: z.string().optional() }),
+  },
+  'workflows:approve': {
+    req: z.object({
+      runId: z.string().max(64),
+      key: z.string().max(200),
+      decision: z.enum(['approve', 'changes', 'reject']),
+      comment: z.string().max(20_000).optional(),
+      content: z.string().max(400_000).optional(),
+    }),
+    res: z.object({ error: z.string().optional() }),
+  },
+  'workflows:answer': {
+    req: z.object({ runId: z.string().max(64), questionId: z.string().max(64), answer: z.string().min(1).max(8000) }),
+    res: z.object({ error: z.string().optional() }),
+  },
+  'workflows:loopDecision': {
+    req: z.object({
+      runId: z.string().max(64),
+      groupId: z.string().max(64),
+      decision: z.enum(['one-more', 'continue', 'stop']),
+    }),
+    res: z.object({ error: z.string().optional() }),
+  },
+  'workflows:runDelete': { req: z.object({ runId: z.string().max(64) }), res: z.void() },
+  /** One file of a CHANGESET value (an output, else an input of the execution). */
+  'workflows:fileDiff': {
+    req: z.object({
+      runId: z.string().max(64),
+      key: z.string().max(200),
+      port: z.string().max(64),
+      path: z.string().min(1).max(4096),
+    }),
+    res: z.object({ original: z.string(), modified: z.string(), binary: z.boolean() }),
+  },
+  /** Opens the run's files (`.oxy/workflows/runs/<id>`) in the file manager. */
+  'workflows:openRunFolder': { req: z.object({ runId: z.string().max(64) }), res: z.void() },
 } as const satisfies Record<InvokeChannel, InvokeSpec>;
 
 export type InvokeReq<C extends InvokeChannel> = z.input<(typeof invokeContract)[C]['req']>;

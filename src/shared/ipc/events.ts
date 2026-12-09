@@ -22,6 +22,7 @@ import { KeybindingsStateSchema } from '../domain/keybindings';
 import { UpdateStateSchema } from '../domain/updates';
 import { MenuCommandSchema } from '../domain/app-menu';
 import { EnsembleRecordSchema } from '../domain/ensemble';
+import { WorkflowRunSchema } from '../workflows/schema';
 import type { EventChannel } from './channels';
 
 /** In-app toast requested by main. */
@@ -139,6 +140,23 @@ export const eventContract = {
     projectId: ProjectIdSchema,
     taskId: z.string(),
   }),
+  /** A workflow run changed (throttled). */
+  'workflows:runChanged': WorkflowRunSchema,
+  'workflows:runRemoved': z.object({ runId: z.string(), projectId: ProjectIdSchema }),
+  /** The workflow library changed (saved here or edited on disk). */
+  'workflows:libraryChanged': z.object({}),
+  /** A run needs the user or finished: a toast unless its Workflows panel is on screen. */
+  'workflows:notify': z.object({
+    title: z.string(),
+    body: z.string(),
+    level: z.enum(['info', 'warning', 'error']),
+    projectId: ProjectIdSchema,
+    runId: z.string(),
+  }),
+  /** Open the Workflows panel of a project at a run (a notification was clicked). */
+  'workflows:open': z.object({ projectId: ProjectIdSchema, runId: z.string().optional() }),
+  /** "Copy to scratchpad": the project's new scratchpad text (the renderer owns the scratchpad). */
+  'workflows:scratchpad': z.object({ projectId: ProjectIdSchema, text: z.string() }),
 } as const satisfies Record<EventChannel, z.ZodType>;
 
 export type EventPayload<E extends EventChannel> = z.output<(typeof eventContract)[E]>;

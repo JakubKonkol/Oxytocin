@@ -142,6 +142,23 @@ export const INVOKE_CHANNELS = [
   'ensemble:finish',
   'ensemble:report',
   'ensemble:openFolder',
+  'workflows:library',
+  'workflows:create',
+  'workflows:save',
+  'workflows:delete',
+  'workflows:duplicate',
+  'workflows:import',
+  'workflows:export',
+  'workflows:check',
+  'workflows:run',
+  'workflows:runs',
+  'workflows:command',
+  'workflows:approve',
+  'workflows:answer',
+  'workflows:loopDecision',
+  'workflows:runDelete',
+  'workflows:fileDiff',
+  'workflows:openRunFolder',
 ] as const;
 
 export const EVENT_CHANNELS = [
@@ -186,6 +203,12 @@ export const EVENT_CHANNELS = [
   'ensemble:removed',
   'ensemble:open',
   'ensemble:notify',
+  'workflows:runChanged',
+  'workflows:runRemoved',
+  'workflows:libraryChanged',
+  'workflows:notify',
+  'workflows:open',
+  'workflows:scratchpad',
 ] as const;
 
 export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];

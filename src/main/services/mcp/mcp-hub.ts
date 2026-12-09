@@ -86,6 +86,20 @@ export interface EnsembleMcp {
   instructions(token: string | undefined): string;
 }
 
+/** The Workflows endpoint (`/mcp/workflows`): one token per running agent node. */
+export interface WorkflowsMcp {
+  describe(token: string): { label: string; projectId?: string; terminalId?: string } | null;
+  tools(): McpToolDefinition[];
+  callTool(
+    name: string,
+    args: Record<string, unknown>,
+    o: { token: string; signal: AbortSignal },
+  ): Promise<McpToolResult>;
+  instructions(): string;
+}
+
+export const WORKFLOWS_MCP_PATH = '/mcp/workflows';
+
 /** The user's answer to a tool with the `ask` policy (null: no answer in time, or the window is gone). */
 export type AskPolicyAnswer = 'once' | 'always' | 'deny' | null;
 
@@ -689,23 +703,50 @@ export class McpHub implements Disposable {
         label: who.label,
       });
     }
-    const started = Date.now();
     const definition = ensemble?.tools().find((t) => t.name === name);
+    if (!ensemble || !who || !definition) {
+      this.recordEndpointCall('Ensemble', name, who, Date.now(), 'error', 'Not an Ensemble agent');
+      return toolError('This terminal is not part of an Ensemble task.');
+    }
+    return this.runEndpointTool('Ensemble', name, who, definition, call, (signal) =>
+      ensemble.call(name, args, { token, signal, sessionId: call.sessionId }),
+    );
+  }
+
+  private recordEndpointCall(
+    source: string,
+    name: string,
+    who: { label: string; projectId?: string } | null,
+    started: number,
+    outcome: McpCallOutcome,
+    error?: string,
+  ): void {
+    this.record({
+      at: started,
+      tool: name,
+      source,
+      ...(who ? { caller: who.label } : {}),
+      durationMs: Date.now() - started,
+      outcome,
+      ...(error ? { error: error.slice(0, 300) } : {}),
+      ...(who?.projectId ? { projectId: who.projectId } : {}),
+    });
+  }
+
+  /** A tool of a feature endpoint (Ensemble, Workflows): timeout, cancellation and the call log. */
+  private async runEndpointTool(
+    source: string,
+    name: string,
+    who: { label: string; projectId?: string },
+    definition: McpToolDefinition,
+    call: ToolCall,
+    invoke: (signal: AbortSignal) => Promise<McpToolResult | string>,
+  ): Promise<McpToolResult> {
+    const started = Date.now();
     const finish = (outcome: McpCallOutcome, result: McpToolResult, error?: string): McpToolResult => {
-      this.record({
-        at: started,
-        tool: name,
-        source: 'Ensemble',
-        ...(who ? { caller: who.label } : {}),
-        durationMs: Date.now() - started,
-        outcome,
-        ...(error ? { error: error.slice(0, 300) } : {}),
-        ...(who?.projectId ? { projectId: who.projectId } : {}),
-      });
+      this.recordEndpointCall(source, name, who, started, outcome, error);
       return result;
     };
-    if (!ensemble || !who || !definition)
-      return finish('error', toolError('This terminal is not part of an Ensemble task.'), 'Not an Ensemble agent');
     const timeoutMs = definition.timeoutMs ?? MCP_DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -713,7 +754,7 @@ export class McpHub implements Disposable {
     if (call.signal.aborted) abort();
     const timer = setTimeout(abort, timeoutMs);
     try {
-      const run = ensemble.call(name, args, { token, signal: controller.signal, sessionId: call.sessionId });
+      const run = invoke(controller.signal);
       const aborted = new Promise<'aborted'>((resolve) => {
         if (controller.signal.aborted) resolve('aborted');
         else controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true });
@@ -736,6 +777,60 @@ export class McpHub implements Disposable {
       clearTimeout(timer);
       call.signal.removeEventListener('abort', abort);
     }
+  }
+
+  // ── Workflows (`/mcp/workflows`) ───────────────────────────────────────────────────────────────────────────
+
+  private workflows: WorkflowsMcp | undefined;
+
+  /** Serves the Workflows tools on `/mcp/workflows`: only workflow agents connect, each with its own token. */
+  setWorkflows(workflows: WorkflowsMcp): void {
+    this.workflows = workflows;
+    this.server.addEndpoint({
+      path: WORKFLOWS_MCP_PATH,
+      authorize: (bearer) => workflows.describe(bearer) !== null,
+      handler: {
+        info: () => ({
+          name: 'oxytocin-workflow',
+          version: this.deps.appVersion,
+          instructions: workflows.instructions(),
+        }),
+        listTools: () =>
+          workflows.tools().map((t) => ({
+            name: t.name,
+            ...(t.title ? { title: t.title } : {}),
+            description: t.description,
+            inputSchema: t.inputSchema,
+            ...(t.annotations ? { annotations: t.annotations } : {}),
+          })),
+        hasTool: (name) => workflows.tools().some((t) => t.name === name),
+        callTool: (name, args, call) => this.callWorkflows(name, args, call),
+      },
+    });
+  }
+
+  /** The Workflows endpoint's URL while the server runs. */
+  workflowsUrl(): string | null {
+    return this.server.port === null ? null : `http://127.0.0.1:${this.server.port}${WORKFLOWS_MCP_PATH}`;
+  }
+
+  /** A workflow agent's token was revoked: its open sessions end. */
+  endWorkflowSessions(token: string): void {
+    this.server.endSessionsOf(token);
+  }
+
+  private async callWorkflows(name: string, args: Record<string, unknown>, call: ToolCall): Promise<McpToolResult> {
+    const workflows = this.workflows;
+    const token = call.principal ?? '';
+    const who = workflows?.describe(token) ?? null;
+    const definition = workflows?.tools().find((t) => t.name === name);
+    if (!workflows || !who || !definition) {
+      this.recordEndpointCall('Workflows', name, who, Date.now(), 'error', 'Not a workflow agent');
+      return toolError('This terminal is not part of a workflow run.');
+    }
+    return this.runEndpointTool('Workflows', name, who, definition, call, (signal) =>
+      workflows.callTool(name, args, { token, signal }),
+    );
   }
 
   // ── settings UI ──

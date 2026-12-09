@@ -66,6 +66,8 @@ type WsCall = <M extends Extract<keyof WorkspaceHostMethods, string>>(
 
 export const WORKFLOW_MCP_SERVER = 'oxytocin-workflow';
 export const WORKFLOW_TOKEN_ENV = 'OXYTOCIN_WORKFLOW_TOKEN';
+/** The run's scratchpad snapshot in `run.inputs` (never a node id). */
+const SCRATCHPAD_INPUT = '@scratchpad';
 
 export interface WorkflowServiceDeps {
   /** `<userData>/workflows`. */
@@ -153,6 +155,8 @@ export interface StartRunRequest {
   projectId: string;
   workflow: unknown;
   inputs?: Record<string, string>;
+  /** The project's scratchpad when the run starts (Scratchpad nodes read it). */
+  scratchpad?: string | undefined;
   modes?: Record<string, NodeMode>;
   agents?: Record<string, AgentSpec>;
 }
@@ -313,7 +317,8 @@ export class WorkflowService implements Disposable {
         `"${busy.workflow.name}" is still running in this project: stop it or wait for it to finish (one run per project in this beta).`,
       );
     const id = this.newRunId();
-    const run = initialRun({ id, projectId: o.projectId, workflow, inputs: o.inputs ?? {}, now: this.now() });
+    const inputs = { ...(o.inputs ?? {}), ...(o.scratchpad !== undefined ? { [SCRATCHPAD_INPUT]: o.scratchpad } : {}) };
+    const run = initialRun({ id, projectId: o.projectId, workflow, inputs, now: this.now() });
     this.put(run);
     this.dispatch(id, { type: 'start' });
     return this.runs.get(id)!;
@@ -499,7 +504,7 @@ export class WorkflowService implements Disposable {
       const dir = await ensureRunDir(cwd, runId);
       await mkdir(join(dir, 'inputs'), { recursive: true });
       for (const [nodeId, text] of Object.entries(run.inputs))
-        await writeFile(join(dir, 'inputs', `${nodeId}.md`), text).catch(() => undefined);
+        await writeFile(join(dir, 'inputs', `${nodeId.replace(/^@/, '')}.md`), text).catch(() => undefined);
       this.dispatch(runId, {
         type: 'workspace-ready',
         workspace: {
@@ -1157,7 +1162,7 @@ export class WorkflowService implements Disposable {
       let outputs: Record<string, PortValue>;
       switch (def.executor.kind === 'builtin' ? def.executor.id : '') {
         case 'scratchpad': {
-          const all = this.deps.scratchpad.get(run.projectId);
+          const all = run.inputs[SCRATCHPAD_INPUT] ?? this.deps.scratchpad.get(run.projectId);
           const section = (first('section')?.text ?? '').trim();
           const text = section ? scratchpadSection(all, section) : all;
           if (!text.trim())

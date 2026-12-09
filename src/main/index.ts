@@ -101,6 +101,10 @@ import { AgentPromptService } from './services/agents/agent-prompts';
 import { deleteKeychainEntry, nodeProvisionFs } from './services/ai-agents/accounts/node-fs';
 import { nodeAiDetectDeps } from './services/ai-agents/detect-node';
 import { EnsembleService } from './services/ensemble/ensemble-service';
+import { WorkflowService } from './services/workflows/workflow-service';
+import { WorkflowLibrary } from './services/workflows/workflow-library';
+import { writeFileAtomic } from './services/storage/atomic-write';
+import { scratchpadText } from '@shared/domain/ui-state';
 import { detectCommand } from './services/ensemble/cli-detect';
 import type { EnsembleRecord } from '@shared/domain/ensemble';
 
@@ -1084,6 +1088,65 @@ function bootstrap(): void {
     instructions: () => ensemble.instructions(),
   });
   void projectsReady.then(() => ensemble.ready);
+
+  // Workflows (beta): node graphs of agent and built-in steps, through `/mcp/workflows`.
+  let workflowsNotify:
+    | ((o: {
+        title: string;
+        body: string;
+        level: 'info' | 'warning' | 'error';
+        projectId: string;
+        runId: string;
+      }) => void)
+    | null = null;
+  let workflowsScratchpad: ((projectId: string, text: string) => void) | null = null;
+  const workflowLibrary = new WorkflowLibrary(
+    e2e ? join(app.getPath('userData'), 'workflows-library') : join(homedir(), '.oxytocin', 'workflows'),
+    createLogger('workflows'),
+  );
+  const workflows = new WorkflowService({
+    dir: join(app.getPath('userData'), 'workflows'),
+    logger: createLogger('workflows'),
+    settings: () => settings.get(),
+    projects: {
+      get: (id) => {
+        const p = projects.get(id);
+        return p ? { id: p.id, name: p.name, rootPath: p.rootPath } : undefined;
+      },
+    },
+    terminals,
+    agents,
+    pty: {
+      paste: (id, text, submit) => hosts.pty.call('paste', { id, text, submit }, { timeoutMs: 90_000 }),
+      write: (id, data) => hosts.pty.call('write', { id, data }),
+      text: (id) => hosts.pty.call('getText', { id }),
+      onActivity: (listener) => hosts.pty.onEvent('terminal:activity', listener),
+    },
+    workspace: (method, params, opts) => hosts.workspace.call(method, params as never, opts) as never,
+    mcp: {
+      url: () => mcpHub.workflowsUrl(),
+      status: () => mcpHub.serverStatus(),
+      endSessions: (token) => mcpHub.endWorkflowSessions(token),
+    },
+    detect: (command) => detectCommand(command, () => shellEnv),
+    scratchpad: {
+      get: (projectId) => scratchpadText(uiState.get().scratchpad, projectId),
+      set: (projectId, text) => workflowsScratchpad?.(projectId, text),
+    },
+    notify: (o) => workflowsNotify?.(o),
+    platform: process.platform,
+    usage: async (groups) => {
+      if (plugins.get('oxytocin.usage-monitor')?.state !== 'active') throw new Error('The Usage Monitor is not active');
+      return UsageTotalsSchema.parse(await pluginHost.executeCommand('oxytocin.usage-monitor.totals', [{ groups }]));
+    },
+  });
+  mcpHub.setWorkflows({
+    describe: (token) => workflows.describe(token),
+    tools: () => workflows.tools(),
+    callTool: (name, args, o) => workflows.callTool(name, args, o),
+    instructions: () => workflows.instructions(),
+  });
+  void projectsReady.then(() => workflows.ready);
   // The resource tools are listed once the resources are loaded (and whenever projects come and go).
   void resourcesReady.then(() => resources.touch());
   projects.onDidChange(() => resources.touch());
@@ -1455,6 +1518,55 @@ function bootstrap(): void {
         if (target === 'editor') await editor.open({ path: folder });
         else if (!e2e) await shell.openPath(folder);
       },
+      'workflows:library': async () => {
+        await workflowLibrary.ready;
+        return workflowLibrary.list();
+      },
+      'workflows:create': ({ name }) => workflowLibrary.create(name),
+      'workflows:save': ({ workflow }) => workflowLibrary.save(workflow),
+      'workflows:delete': ({ id }) => workflowLibrary.remove(id),
+      'workflows:duplicate': ({ id, name }) => workflowLibrary.duplicate(id, name),
+      'workflows:import': async () => {
+        const result = await dialog.showOpenDialog(win, {
+          title: 'Import a workflow',
+          properties: ['openFile'],
+          filters: [{ name: 'Oxytocin workflow', extensions: ['json'] }],
+        });
+        const path = result.canceled ? undefined : result.filePaths[0];
+        if (!path) return null;
+        return workflowLibrary.importText(await readFile(path, 'utf8'));
+      },
+      'workflows:export': async ({ id }) => {
+        const text = workflowLibrary.exportText(id);
+        const result = await dialog.showSaveDialog(win, {
+          title: 'Export the workflow',
+          defaultPath: `${id}.workflow.json`,
+          filters: [{ name: 'Oxytocin workflow', extensions: ['json'] }],
+        });
+        if (result.canceled || !result.filePath) return { saved: false };
+        await writeFileAtomic(result.filePath, text);
+        return { saved: true };
+      },
+      'workflows:check': async ({ projectId, workflow }) => {
+        await workflows.ready;
+        return workflows.check(projectId, workflow);
+      },
+      'workflows:run': (req) => workflows.start(req),
+      'workflows:runs': async ({ projectId }) => {
+        await workflows.ready;
+        return workflows.list(projectId);
+      },
+      'workflows:command': ({ runId, command }) => workflows.command(runId, command),
+      'workflows:approve': ({ runId, ...o }) => workflows.approve(runId, o),
+      'workflows:answer': ({ runId, questionId, answer }) => workflows.answer(runId, questionId, answer),
+      'workflows:loopDecision': ({ runId, groupId, decision }) => workflows.loopDecision(runId, groupId, decision),
+      'workflows:runDelete': ({ runId }) => workflows.remove(runId),
+      'workflows:fileDiff': ({ runId, key, port, path }) => workflows.fileDiff(runId, key, port, path),
+      'workflows:openRunFolder': async ({ runId }) => {
+        const folder = workflows.runFolder(runId);
+        if (!folder) throw new OxyError('NOT_FOUND', "The run's files were removed.");
+        if (!e2e) await shell.openPath(folder);
+      },
       'secrets:delete': async ({ projectId, resourceId, key }) => {
         await resourcesReady;
         await secretStore.delete(projectId, resourceId, key);
@@ -1544,6 +1656,10 @@ function bootstrap(): void {
   aiAgents.onDidChange((state) => sendEvent(wc, 'aiAgents:changed', state));
   ensemble.onDidChange((record: EnsembleRecord) => sendEvent(wc, 'ensemble:changed', record));
   ensemble.onDidRemove((e) => sendEvent(wc, 'ensemble:removed', e));
+  workflows.onDidChange((run) => sendEvent(wc, 'workflows:runChanged', run));
+  workflows.onDidRemove((e) => sendEvent(wc, 'workflows:runRemoved', e));
+  workflowLibrary.onDidChange(() => sendEvent(wc, 'workflows:libraryChanged', {}));
+  workflowsScratchpad = (projectId, text) => sendEvent(wc, 'workflows:scratchpad', { projectId, text });
   // The first project shown is checked once the window can show the question.
   wc.once('did-finish-load', () => void projectsReady.then(() => checkRepository(projects.activeProjectId)));
   let lastContributions = '';
@@ -1605,20 +1721,10 @@ function bootstrap(): void {
     },
     reveal,
     // Ensemble agents and commands report through the Ensemble inbox, not one toast per terminal.
-    muted: (terminalId) => ensemble.ownsTerminal(terminalId),
+    muted: (terminalId) => ensemble.ownsTerminal(terminalId) || workflows.ownsTerminal(terminalId),
   });
-  ensembleNotify = ({ title, body, level, projectId, taskId }) => {
-    const open = () => {
-      if (win.isDestroyed()) return;
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      void projects
-        .setActive(projectId)
-        .catch(() => undefined)
-        .then(() => sendEvent(wc, 'ensemble:open', { projectId, taskId }));
-    };
-    sendEvent(wc, 'ensemble:notify', { title, body, level, projectId, taskId });
+  /** An OS notification of a background feature (Ensemble, Workflows) while the window is not focused. */
+  const featureNotification = (title: string, body: string, open: () => void) => {
     const scripted = e2e ? (globalThis as Record<string, unknown>)['__oxyWindowFocused'] : undefined;
     const focused = typeof scripted === 'boolean' ? scripted : win.isFocused();
     const s = settings.get();
@@ -1636,6 +1742,28 @@ function bootstrap(): void {
     });
     n.on('close', () => liveNotifications.delete(n));
     n.show();
+  };
+  const showProject = (projectId: string, then: () => void) => {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    void projects
+      .setActive(projectId)
+      .catch(() => undefined)
+      .then(then);
+  };
+  ensembleNotify = ({ title, body, level, projectId, taskId }) => {
+    sendEvent(wc, 'ensemble:notify', { title, body, level, projectId, taskId });
+    featureNotification(title, body, () =>
+      showProject(projectId, () => sendEvent(wc, 'ensemble:open', { projectId, taskId })),
+    );
+  };
+  workflowsNotify = ({ title, body, level, projectId, runId }) => {
+    sendEvent(wc, 'workflows:notify', { title, body, level, projectId, runId });
+    featureNotification(title, body, () =>
+      showProject(projectId, () => sendEvent(wc, 'workflows:open', { projectId, runId })),
+    );
   };
   win.on('focus', () => {
     notifications.onWindowFocus();
@@ -1880,6 +2008,8 @@ function bootstrap(): void {
         app.off('browser-window-focus', reconcileCodeMap);
         powerMonitor.off('resume', reconcileCodeMap);
         await withTimeout(ensemble.flush(), 3000).catch(() => undefined);
+        await withTimeout(workflows.flush(), 3000).catch(() => undefined);
+        workflowLibrary.dispose();
         await Promise.all([
           uiState.flush(),
           projects.flush(),
@@ -1928,6 +2058,8 @@ function bootstrap(): void {
       resourcesController,
       secretStore,
       ensemble,
+      workflows,
+      workflowLibrary,
     };
   }
 }
