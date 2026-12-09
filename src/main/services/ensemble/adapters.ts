@@ -26,7 +26,16 @@ export interface LaunchContext {
   sessionName: string;
   /** The permission mode the CLI starts in by default (Claude Code: `permissions.defaultMode` of its settings). */
   cliPermissionMode?: string | undefined;
+  /** The MCP server name the agent sees (default: Ensemble's). Workflows uses its own. */
+  mcpServerName?: string | undefined;
+  /** The environment variable with the bearer token (default: Ensemble's). */
+  tokenEnv?: string | undefined;
+  /** Claude Code: more tools allowed without a prompt (e.g. WebFetch for a research node). */
+  allowedTools?: string[] | undefined;
 }
+
+const serverOf = (ctx: LaunchContext) => ctx.mcpServerName ?? ENSEMBLE_MCP_SERVER;
+const tokenEnvOf = (ctx: LaunchContext) => ctx.tokenEnv ?? ENSEMBLE_TOKEN_ENV;
 
 /** Default modes that already allow everything "accept edits" allows (and more). */
 const BEYOND_ACCEPT_EDITS = new Set(['bypassPermissions', 'auto']);
@@ -66,8 +75,9 @@ function claude(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
   // Calls of the Ensemble tools never wait for a permission prompt (an API researcher also reads web pages).
   args.push(
     '--allowedTools',
-    `mcp__${ENSEMBLE_MCP_SERVER}`,
+    `mcp__${serverOf(ctx)}`,
     ...(agent.role.preset === 'api-researcher' ? ['WebFetch'] : []),
+    ...(ctx.allowedTools ?? []),
   );
   if (agent.readOnly) args.push('--disallowedTools', 'Edit,Write,NotebookEdit');
   // "Accept edits" is a floor: a user whose sessions bypass permissions keeps that (no prompt for every command).
@@ -77,11 +87,11 @@ function claude(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
   return {
     command: ctx.command,
     args,
-    env: { [ENSEMBLE_TOKEN_ENV]: ctx.token },
+    env: { [tokenEnvOf(ctx)]: ctx.token },
     files: [
       {
         path: ctx.configFile,
-        content: JSON.stringify({ mcpServers: { [ENSEMBLE_MCP_SERVER]: mcpServerJson(ctx) } }, null, 2),
+        content: JSON.stringify({ mcpServers: { [serverOf(ctx)]: mcpServerJson(ctx) } }, null, 2),
         secret: true,
       },
     ],
@@ -90,19 +100,19 @@ function claude(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
 }
 
 function codex(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
-  const server = ENSEMBLE_MCP_SERVER.replace(/-/g, '_');
+  const server = serverOf(ctx).replace(/-/g, '_');
   const args: string[] = [];
   if (agent.model) args.push('-m', agent.model);
   if (agent.effort) args.push('-c', `model_reasoning_effort=${agent.effort}`);
   // `-c` values that are not TOML are taken literally (no quotes to survive the shell).
   args.push('-c', `mcp_servers.${server}.url=${ctx.mcpUrl}`);
-  args.push('-c', `mcp_servers.${server}.bearer_token_env_var=${ENSEMBLE_TOKEN_ENV}`);
+  args.push('-c', `mcp_servers.${server}.bearer_token_env_var=${tokenEnvOf(ctx)}`);
   args.push('-c', `mcp_servers.${server}.default_tools_approval_mode=approve`);
   if (agent.readOnly) args.push('-s', 'read-only');
   else if (agent.permissionMode === 'acceptEdits') args.push('-s', 'workspace-write');
   else if (agent.permissionMode === 'bypassPermissions') args.push('--dangerously-bypass-approvals-and-sandbox');
   args.push(...agent.extraArgs);
-  return { command: ctx.command, args, env: { [ENSEMBLE_TOKEN_ENV]: ctx.token }, files: [] };
+  return { command: ctx.command, args, env: { [tokenEnvOf(ctx)]: ctx.token }, files: [] };
 }
 
 function gemini(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
@@ -122,13 +132,13 @@ function gemini(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
   // Gemini CLI merges `mcpServers` of this settings file over the user's (shallow merge: theirs stay).
   const settings = {
     mcpServers: {
-      [ENSEMBLE_MCP_SERVER]: { httpUrl: ctx.mcpUrl, headers: { Authorization: `Bearer ${ctx.token}` }, trust: true },
+      [serverOf(ctx)]: { httpUrl: ctx.mcpUrl, headers: { Authorization: `Bearer ${ctx.token}` }, trust: true },
     },
   };
   return {
     command: ctx.command,
     args,
-    env: { [ENSEMBLE_TOKEN_ENV]: ctx.token, GEMINI_CLI_SYSTEM_SETTINGS_PATH: ctx.configFile },
+    env: { [tokenEnvOf(ctx)]: ctx.token, GEMINI_CLI_SYSTEM_SETTINGS_PATH: ctx.configFile },
     files: [{ path: ctx.configFile, content: JSON.stringify(settings, null, 2), secret: true }],
     cliSessionId: ctx.sessionId,
   };
@@ -141,7 +151,7 @@ function opencode(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
   args.push(...agent.extraArgs);
   const config = {
     mcp: {
-      [ENSEMBLE_MCP_SERVER]: {
+      [serverOf(ctx)]: {
         type: 'remote',
         url: ctx.mcpUrl,
         headers: { Authorization: `Bearer ${ctx.token}` },
@@ -153,7 +163,7 @@ function opencode(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
     command: ctx.command,
     args,
     // Merged over the user's configuration for this process only.
-    env: { [ENSEMBLE_TOKEN_ENV]: ctx.token, OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+    env: { [tokenEnvOf(ctx)]: ctx.token, OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
     files: [],
   };
 }
@@ -166,7 +176,7 @@ function custom(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
     command: agent.customCommand?.trim() ?? '',
     args: [...agent.extraArgs],
     env: {
-      [ENSEMBLE_TOKEN_ENV]: ctx.token,
+      [tokenEnvOf(ctx)]: ctx.token,
       OXYTOCIN_ENSEMBLE_MCP_URL: ctx.mcpUrl,
       OXYTOCIN_ENSEMBLE_PROMPT_FILE: ctx.promptFile,
       OXYTOCIN_ENSEMBLE_MCP_CONFIG: ctx.configFile,
@@ -174,7 +184,7 @@ function custom(agent: EnsembleAgent, ctx: LaunchContext): LaunchSpec {
     files: [
       {
         path: ctx.configFile,
-        content: JSON.stringify({ mcpServers: { [ENSEMBLE_MCP_SERVER]: mcpServerJson(ctx) } }, null, 2),
+        content: JSON.stringify({ mcpServers: { [serverOf(ctx)]: mcpServerJson(ctx) } }, null, 2),
         secret: true,
       },
     ],

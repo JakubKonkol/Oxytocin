@@ -96,6 +96,43 @@ export type WorkspaceHostMethods = HostBaseMethods & {
     removeWorktree: boolean;
   }) => { detail: string };
   'ensemble:resetTo': (o: { gitPath: string; cwd: string; commit: string }) => void;
+  // Workflows: snapshots with a temporary index, diffs between trees, the commit check (never takes git's locks).
+  'workflow:head': (o: { gitPath: string; cwd: string }) => {
+    isRepo: boolean;
+    head: string | null;
+    branch: string | null;
+  };
+  'workflow:snapshot': (o: { gitPath: string; cwd: string; tmpDir: string }) => {
+    tree: string;
+    head: string | null;
+    headTree: string;
+  };
+  'workflow:diffFiles': (o: { gitPath: string; cwd: string; base: string; head: string }) => {
+    path: string;
+    status: string;
+    oldPath?: string;
+    add?: number;
+    del?: number;
+  }[];
+  'workflow:diffPatch': (o: { gitPath: string; cwd: string; base: string; head: string; maxBytes: number }) => {
+    patch: string;
+    truncated: boolean;
+  };
+  'workflow:fileInTree': (o: {
+    gitPath: string;
+    cwd: string;
+    tree: string;
+    path: string;
+    maxBytes: number;
+  }) => string | null;
+  'workflow:refTree': (o: { gitPath: string; cwd: string; ref: string; mergeBase: boolean }) => string;
+  'workflow:commitCheck': (o: { gitPath: string; cwd: string; oldHead: string | null; allowed: string[] }) => {
+    ok: boolean;
+    error?: string;
+    sha?: string;
+    message?: string;
+    files?: string[];
+  };
 };
 
 export type WorkspaceHostEvents = HostBaseEvents & {

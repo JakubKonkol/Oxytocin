@@ -5,6 +5,7 @@ import type { Logger } from '@shared/logging/logger';
 import { isGitVersionSupported, parseGitVersion, runGit } from './git/exec';
 import { RepoRegistry } from './git/repo-registry';
 import * as ensembleGit from './git/ensemble-git';
+import * as workflowGit from './git/workflow-git';
 import * as files from './files/project-files';
 
 // Utility process entry: the Workspace Host (git status, file watchers).
@@ -67,6 +68,13 @@ const impl: Impl<Omit<WorkspaceHostMethods, 'ping' | 'shutdown'>> = {
   'ensemble:fileAt': (o) => ensembleGit.fileAt(o),
   'ensemble:finish': (o) => ensembleGit.finish(o),
   'ensemble:resetTo': (o) => ensembleGit.resetTo(o),
+  'workflow:head': (o) => workflowGit.headOf(o),
+  'workflow:snapshot': (o) => workflowGit.snapshot(o),
+  'workflow:diffFiles': (o) => workflowGit.diffFiles(o),
+  'workflow:diffPatch': (o) => workflowGit.diffPatch(o),
+  'workflow:fileInTree': (o) => workflowGit.fileInTree(o),
+  'workflow:refTree': (o) => workflowGit.refTree(o),
+  'workflow:commitCheck': (o) => workflowGit.commitCheck(o),
 };
 
 const { rpc, log } = startHostRuntime<WorkspaceHostEvents>({
