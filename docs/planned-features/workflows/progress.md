@@ -18,8 +18,8 @@ where they are cheap. Ensemble stays (Stage 06 — removal — is **not** part o
 | Shared core: port types, schemas, catalog, validation, engine reducer, prompts, skills, built-in workflows | 01 | done |
 | Main: library (`~/.oxytocin/workflows`), run store, `.oxy/workflows` files, workflow service, `/mcp/workflows` | 02 | done |
 | Workspace Host: snapshots (temporary index), diff, commit check | 03 | done |
-| Renderer: panel, library, canvas (`@xyflow/react`), run mode, drawer, approval, run dialog, results | 02/03 | to do |
-| E2E with a fake workflow CLI | 02/03 | to do |
+| Renderer: panel, library, canvas (`@xyflow/react`), run mode, drawer, approval, run dialog, results | 02/03 | done (first version) |
+| E2E with a fake workflow CLI | 02/03 | done: Spec only story; more stories to add |
 | Custom nodes, Command, Route | 04 | later |
 | Resume after restart, worktree mode, queue, limits | 05 | later (partial: interrupted runs are marked) |
 | Ensemble removal | 06 | not planned in this work |
@@ -66,6 +66,18 @@ where they are cheap. Ensemble stays (Stage 06 — removal — is **not** part o
 - 2026-12-09 — `/mcp/workflows` in `mcp-hub.ts` (`setWorkflows`, shared `runEndpointTool` with Ensemble), IPC
   `workflows:*` channels (contract/events), wiring in `src/main/index.ts` (notifications, muted terminals, flush,
   e2e hook `__oxyMain.workflows` / `workflowLibrary`).
-- Next: renderer (`src/renderer/src/features/workflows/`): store + actions, panel registration (panel-registry,
-  ProjectWorkspace, persistence, tools, AddMenus with BETA_TOOLS), canvas (`@xyflow/react`), run mode, drawer, dialogs,
-  keybindings context `workflowCanvasFocus`; then E2E with a fake `workflow.js` agent.
+- 2026-12-09 — Renderer `src/renderer/src/features/workflows/`: `workflows-store.ts` (library, runs, drafts with
+  undo/redo per workflow, open workflow/run per project), `workflows-actions.ts` (panel opening, commands, toasts,
+  `workflows:scratchpad`), `editing.ts` (pure graph edits), `run-model.ts`, `WorkflowCanvas.tsx` (`@xyflow/react`:
+  node cards with typed handles, widgets and agent rows, loop groups, notes; read-only run mode with node states),
+  `WorkflowEditor.tsx` (header, validation footer: local `validate` at once + `workflows:check` debounced, node search
+  on double-click, `data-keycontext="workflow"` → `workflowCanvasFocus` keybindings), `WorkflowsPanel.tsx` (collapsible
+  sidebar: library, runs, node palette; auto-collapsed below 760 px), `RunDialog.tsx`, `RunView.tsx` (needs bar,
+  results), `NodeDrawer.tsx`, `ApprovalDialog.tsx`, `SettingsDialog.tsx`, `parts.tsx` (port values, changeset diffs
+  with Monaco), `workflows.css`. Registered as panel kind `workflows` (beta tool in the + menu).
+  E2E `tests/e2e/workflows.spec.ts` with the fake CLI `tests/fixtures/agents/node_modules/@anthropic-ai/claude-code/workflow.js`
+  (reads the assignment file, submits every listed output with its sections; scripted per node title through
+  `$FAKE_WORKFLOW_SCRIPT`).
+- Next: unit tests for `editing.ts` / `run-model.ts`; E2E for the editor (new workflow, palette, connecting ports,
+  save) and for a writer workflow (Feature / Review & fix with the review loop); status bar item; README and
+  `docs/planned-features/README.md` status.
