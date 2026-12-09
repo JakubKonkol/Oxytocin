@@ -85,6 +85,9 @@ where they are cheap. Ensemble stays (Stage 06 — removal — is **not** part o
 - 2026-12-09 — Fixes from self-review: stopped/interrupted runs continue through *Retry* / *Continue* (the engine's
   `resume` only un-pauses); copies of built-ins are named "<name> (copy)" (FR-LIB-2). E2E now also covers an agent's
   question answered from the needs bar, Stop → Retry with `--resume`, and saving an edited built-in as a copy.
+- 2026-12-09 — Ctrl+Shift+J also jumps to a workflow run that waits for the user. Full E2E suite in this container:
+  149/151 passed; the 2 failures (`plugins.spec.ts`: plugin view handshake, slots) fail the same way on `952f84a`
+  before any Workflows code, so they are environmental here and unrelated.
 - Open (beyond this beta): custom nodes and *Save as custom node* (Stage 04), Command and Route nodes, worktree runs
   and the run queue, *Run from here*, resuming interrupted runs with `--resume` (they are marked interrupted and can be
   retried), groups/loop wrapping and notes editing from the canvas (Ctrl+G / Ctrl+L), copy/paste, auto-layout, the
