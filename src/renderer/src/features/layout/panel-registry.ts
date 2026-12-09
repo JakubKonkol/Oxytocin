@@ -7,6 +7,7 @@ export type PanelKind =
   | 'plugin'
   | 'scratchpad'
   | 'ensemble'
+  | 'workflows'
   | 'plugins'
   | 'keybindings'
   | 'settings'

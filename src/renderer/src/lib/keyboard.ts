@@ -65,6 +65,7 @@ function contextOf(target: EventTarget | null): KeyContext | 'terminal' | 'none'
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || (el as HTMLElement).isContentEditable))
     return 'inputFocus';
   if (el?.closest('[data-keycontext="changes"]')) return 'changesFocus';
+  if (el?.closest('[data-keycontext="workflow"]')) return 'workflowCanvasFocus';
   if (el?.closest('[data-keycontext="diff"]')) return 'diffFocus';
   if (el?.closest('[data-keycontext="sidebar"]')) return 'sidebarFocus';
   return 'global';

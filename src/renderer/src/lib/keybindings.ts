@@ -74,6 +74,14 @@ export const DEFAULT_KEYBINDINGS: Keybinding[] = [
   { key: 'Ctrl+Shift+/', mac: 'Cmd+Shift+/', command: 'workbench.showShortcuts' },
   { key: 'F7', command: 'diff.nextChange', when: ['diffFocus'] },
   { key: 'Shift+F7', command: 'diff.previousChange', when: ['diffFocus'] },
+  { key: 'Ctrl+B', mac: 'Cmd+B', command: 'workflows.toggleBypass', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+M', mac: 'Ctrl+M', command: 'workflows.toggleMute', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+Enter', mac: 'Cmd+Enter', command: 'workflows.run', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+S', mac: 'Cmd+S', command: 'workflows.save', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+Z', mac: 'Cmd+Z', command: 'workflows.undo', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+Y', mac: 'Cmd+Y', command: 'workflows.redo', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+Shift+Z', mac: 'Cmd+Shift+Z', command: 'workflows.redo', when: ['workflowCanvasFocus'] },
+  { key: 'Ctrl+D', mac: 'Alt+Cmd+D', command: 'workflows.duplicate', when: ['workflowCanvasFocus'] },
 ];
 
 const CODE_NAMES: Record<string, string> = {

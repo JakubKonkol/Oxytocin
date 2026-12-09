@@ -3,6 +3,33 @@
 All notable changes to Oxytocin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/)
 and the project uses [Semantic Versioning](https://semver.org/) (0.x until the plugin API is stable).
 
+## [Unreleased]
+
+### Added
+
+- **Workflows (beta, experimental).** A new tool (*+ → Workflows*, or *Workflows: Open* in the command palette) for
+  running AI agents as a graph instead of one long conversation: nodes for agent roles (Specs, Plan, Implement,
+  Review, Fix, Write tests, Research, Synthesize, Summary, a generic Agent), inputs (a prompt, the Scratchpad,
+  files, uncommitted git changes), approvals and outputs (save to a file, show, copy to the scratchpad), connected by
+  typed links and loop groups (review ⇄ fix until the review approves).
+  - **Library**: five built-in workflows (*Feature*, *Review & fix*, *Research*, *Bugfix*, *Spec only*) and your
+    own, shared by every project and stored in `~/.oxytocin/workflows`; new, duplicate, import, export, delete.
+    Built-ins are read-only: saving an edited one creates your copy.
+  - **Editor**: a canvas with a minimap, a node palette (drag or click), double-click node search, port types that
+    only connect to compatible ports, widgets and an agent picker (CLI, model, effort) on every node, continuous
+    validation, undo/redo and workflow settings (default agent, instructions for every agent, limits, file
+    retention). Shortcuts while the canvas has focus: **Ctrl+B** bypass, **Ctrl+M** mute, Ctrl+Enter run, Ctrl+S
+    save, Ctrl+Z / Ctrl+Y undo/redo, Ctrl+D duplicate (rebindable in *Keyboard shortcuts*).
+  - **Runs**: the run dialog asks for the inputs (with *Insert from scratchpad*), optional steps and per-run agents;
+    nodes run as soon as their inputs are ready, read-only agents in parallel, agents that edit files one at a time.
+    Run mode shows every node's state, cost and outcome, a needs bar (approvals, questions, failed nodes, loop
+    limits), a drawer per node (overview, inputs, outputs with diffs, the agent's live terminal, events), approvals
+    with *Request changes* (the same agent revises) and the results. Agents talk to Oxytocin through
+    `/mcp/workflows` (`oxy_workflow_submit` and friends); their working files live in `.oxy/workflows` (ignored by
+    git) and are cleaned up after the run.
+  - Beta limits: one run at a time per project, runs use the current checkout (no worktrees yet), no custom nodes
+    yet. Ensemble stays available.
+
 ## [0.9.19] - 2026-12-04
 
 ### Fixed

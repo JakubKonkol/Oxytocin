@@ -182,3 +182,24 @@
 
   --shadow-elevated: 0 8px 24px rgb(15 23 42 / 0.16);
 }
+
+/* Workflows: port type colors of sockets and links (palette tokens, so both themes follow). */
+:root {
+  --wf-type-text: var(--text-secondary);
+  --wf-type-document: var(--project-0);
+  --wf-type-spec: var(--project-5);
+  --wf-type-plan: var(--project-7);
+  --wf-type-review: var(--project-3);
+  --wf-type-research: var(--project-4);
+  --wf-type-summary: var(--project-1);
+  --wf-type-changeset: var(--project-2);
+  --wf-type-commit: var(--project-9);
+  --wf-type-files: var(--project-8);
+  --wf-type-result: var(--project-6);
+  --wf-type-verdict: var(--project-6);
+  --wf-type-any: var(--text-muted);
+  --wf-node-width: 260px;
+  --wf-minimap-width: 150px;
+  --wf-minimap-height: 100px;
+  --wf-canvas-dot: var(--border-default);
+}

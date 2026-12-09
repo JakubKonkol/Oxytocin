@@ -18,6 +18,7 @@ import { getActiveWorkspace, getWorkspaceApis } from '../layout/workspace-regist
 import { openPluginPanel, type PluginPanelParams } from '../plugins/plugin-panels';
 import { viewStates } from '../plugins/view-bridge';
 import { ENSEMBLE_PANEL_TITLE, ENSEMBLE_TOOL_ID, openEnsemblePanel } from '../ensemble/ensemble-actions';
+import { openWorkflowsPanel, WORKFLOWS_PANEL_TITLE, WORKFLOWS_TOOL_ID } from '../workflows/workflows-actions';
 
 export const SCRATCHPAD_TOOL_ID = 'scratchpad';
 export const SCRATCHPAD_PANEL_TITLE = 'Scratchpad';
@@ -39,6 +40,7 @@ export function availableTools(panels: PanelContribution[]): ToolDefinition[] {
   return [
     { id: SCRATCHPAD_TOOL_ID, title: SCRATCHPAD_PANEL_TITLE },
     { id: ENSEMBLE_TOOL_ID, title: ENSEMBLE_PANEL_TITLE, workspaceOnly: true },
+    { id: WORKFLOWS_TOOL_ID, title: WORKFLOWS_PANEL_TITLE, workspaceOnly: true },
     ...panels
       .filter((p) => p.showInAddMenu)
       .map((p) => ({ id: `plugin:${p.type}`, title: p.title, pluginId: p.pluginId, panelType: p.type }))
@@ -365,6 +367,10 @@ export async function openToolInWorkspace(
   }
   if (def.id === ENSEMBLE_TOOL_ID) {
     openEnsemblePanel(target.api, target.projectId, position);
+    return;
+  }
+  if (def.id === WORKFLOWS_TOOL_ID) {
+    openWorkflowsPanel(target.api, target.projectId, position);
     return;
   }
   if (!def.panelType) return;

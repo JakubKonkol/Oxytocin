@@ -1,0 +1,164 @@
+/* Workflows panel: the graph editor (`@xyflow/react`) restyled with tokens only. */
+
+.wf-canvas {
+  background: var(--bg-app);
+}
+
+.wf-canvas .react-flow__pane {
+  cursor: default;
+}
+
+.wf-canvas .react-flow__edge-path {
+  stroke-width: 2;
+}
+
+.wf-canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke-width: 3;
+}
+
+.wf-canvas .react-flow__connection-path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.wf-canvas .react-flow__node {
+  font-family: var(--font-ui);
+}
+
+.wf-canvas .react-flow__node.selected > .wf-group,
+.wf-canvas .react-flow__node.selected > .wf-note {
+  border-color: var(--border-focus);
+}
+
+.wf-node {
+  width: var(--wf-node-width);
+  transition:
+    border-color var(--motion-fast),
+    opacity var(--motion-fast);
+}
+
+.wf-node-title {
+  background: color-mix(in srgb, var(--wf-accent) 18%, var(--bg-card));
+  border-top: 3px solid var(--wf-accent);
+}
+
+.wf-node-bypassed {
+  opacity: 0.7;
+  border-style: dashed;
+  border-color: var(--agent);
+}
+
+.wf-node-bypassed .wf-node-title {
+  background: color-mix(in srgb, var(--agent) 22%, var(--bg-card));
+}
+
+.wf-node-muted {
+  opacity: 0.45;
+}
+
+.wf-node-running {
+  border-color: var(--accent);
+  animation: wf-pulse 1.8s ease-out infinite;
+}
+
+@keyframes wf-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* Sockets: a colored dot per port type; optional inputs are hollow, list inputs square. */
+.wf-canvas .wf-handle {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 2px solid var(--wf-port);
+  background: var(--wf-port);
+}
+
+.wf-canvas .react-flow__handle-left.wf-handle {
+  left: -6px;
+}
+
+.wf-canvas .react-flow__handle-right.wf-handle {
+  right: -6px;
+}
+
+.wf-canvas .wf-handle-optional {
+  background: var(--bg-card);
+}
+
+.wf-canvas .wf-handle-list {
+  border-radius: 2px;
+}
+
+.wf-canvas .react-flow__handle.connectingfrom,
+.wf-canvas .react-flow__handle.valid {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wf-port) 35%, transparent);
+}
+
+.wf-group {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--wf-accent, var(--accent)) 6%, transparent);
+}
+
+.wf-group-title {
+  color: var(--text-secondary);
+}
+
+.wf-note {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warning) 10%, var(--bg-card));
+  color: var(--text-secondary);
+}
+
+.wf-minimap {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.wf-minimap svg {
+  width: var(--wf-minimap-width);
+  height: var(--wf-minimap-height);
+}
+
+.wf-minimap .react-flow__minimap-mask {
+  fill: color-mix(in srgb, var(--bg-app) 60%, transparent);
+}
+
+.wf-minimap .react-flow__minimap-node {
+  fill: var(--bg-card-hover);
+  stroke: none;
+}
+
+.wf-controls {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.wf-controls .react-flow__controls-button {
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  fill: var(--text-secondary);
+}
+
+.wf-controls .react-flow__controls-button:hover {
+  background: var(--bg-card-hover);
+}
+
+.wf-canvas:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}

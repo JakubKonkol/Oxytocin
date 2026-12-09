@@ -216,11 +216,7 @@ describe('WorkflowService', () => {
     expect(assignment).toContain('Outputs to submit');
     expect(await readFile(join(root, '.oxy', 'workflows', '.gitignore'), 'utf8')).toBe('*\n');
     expect(h.service.approve(run.id, { key: 'approve-spec', decision: 'changes', comment: 'Add SSO' })).toEqual({});
-    await h.waitFor(
-      run.id,
-      (x) => specRound === 2 && x.needs.some((n) => n.kind === 'approval'),
-      'the revised spec',
-    );
+    await h.waitFor(run.id, (x) => specRound === 2 && x.needs.some((n) => n.kind === 'approval'), 'the revised spec');
     expect(h.service.approve(run.id, { key: 'approve-spec', decision: 'approve' })).toEqual({});
     const r = await h.waitFor(run.id, (x) => x.status === 'done', 'the end of the run');
     const saved = r.executions['save']!.outputs['files']!.files![0]!;

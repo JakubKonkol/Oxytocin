@@ -9,6 +9,8 @@ export const KEY_CONTEXTS = [
   /** The built-in code editor. */
   'editorFocus',
   'pluginViewFocus',
+  /** The Workflows graph editor (its canvas, not the text fields of its nodes). */
+  'workflowCanvasFocus',
   'inputFocus',
   'global',
 ] as const;

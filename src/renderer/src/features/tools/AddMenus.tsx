@@ -4,6 +4,7 @@ import {
   Blocks,
   Bot,
   ChevronRight,
+  Network,
   NotebookPen,
   PanelTop,
   Plus,
@@ -41,10 +42,15 @@ const menuItem =
 const menuLabel = 'oxy-label px-2 pt-1.5 pb-1';
 
 /** Tools in beta: their name for the badge's tooltip. */
-const BETA_TOOLS: Record<string, string> = { ensemble: 'Ensemble', 'plugin:codeMap.view': 'Code Map' };
+const BETA_TOOLS: Record<string, string> = {
+  ensemble: 'Ensemble',
+  workflows: 'Workflows',
+  'plugin:codeMap.view': 'Code Map',
+};
 
 function ToolIcon({ tool }: { tool: ToolDefinition }) {
   if (tool.id === 'ensemble') return <Workflow size={14} className="flex-none text-agent" />;
+  if (tool.id === 'workflows') return <Network size={14} className="flex-none text-accent" />;
   return tool.id === SCRATCHPAD_TOOL_ID ? (
     <NotebookPen size={14} className="flex-none text-fg-muted" />
   ) : (

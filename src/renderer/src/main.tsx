@@ -29,6 +29,7 @@ import { flushAllWorkspaces } from './features/layout/persistence';
 import { saveAllUnsaved, unsavedFiles } from './features/layout/unsaved-registry';
 import { registerUpdateCommands } from './features/updates/update-store';
 import { registerEnsembleCommands } from './features/ensemble/ensemble-actions';
+import { registerWorkflowsCommands } from './features/workflows/workflows-actions';
 import { registerEditorCommands } from './features/editor/editor-actions';
 import { registerReviewCommands } from './features/review/review-actions';
 
@@ -63,6 +64,7 @@ registerSettingsCommands();
 registerProjectSettingsCommands();
 registerUpdateCommands();
 registerEnsembleCommands();
+registerWorkflowsCommands();
 registerEditorCommands();
 registerReviewCommands();
 installGlobalKeybindings();

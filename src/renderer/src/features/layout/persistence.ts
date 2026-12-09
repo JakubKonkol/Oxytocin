@@ -23,6 +23,7 @@ const KNOWN_COMPONENTS = new Set([
   'plugin',
   'scratchpad',
   'ensemble',
+  'workflows',
   'missing',
   'plugins',
   'keybindings',

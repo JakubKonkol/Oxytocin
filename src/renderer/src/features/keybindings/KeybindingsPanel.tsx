@@ -71,6 +71,7 @@ const WHEN_OPTIONS: { value: string; label: string }[] = [
   { value: 'editorFocus', label: 'In the code editor' },
   { value: 'changesFocus', label: 'In the CHANGES list' },
   { value: 'sidebarFocus', label: 'In the sidebar' },
+  { value: 'workflowCanvasFocus', label: 'In the workflow editor' },
 ];
 
 function Recorder({ row, onClose }: { row: ShortcutRow; onClose: () => void }) {
