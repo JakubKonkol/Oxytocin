@@ -224,7 +224,7 @@ test('Workflows (beta): Review & fix is stopped and retried, loops review ⇄ fi
   }
 });
 
-test('Workflows (beta): a new workflow is built from the palette and the node search, connected, saved and run', async () => {
+test('Workflows (beta): an edited built-in is saved as a copy; a new workflow is built from the palette and the node search, connected, saved and run', async () => {
   const { app, win } = await launchApp({ project: await gitRepo() });
   try {
     await win.getByTestId('group-add').first().click();
@@ -232,6 +232,27 @@ test('Workflows (beta): a new workflow is built from the palette and the node se
     const panel = win.getByTestId('wf-panel');
     const toggle = panel.getByTestId('wf-sidebar-toggle');
     if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    // Editing a built-in and saving it creates your copy; the built-in stays as it was.
+    await panel.locator('[data-testid="wf-library-item"][data-workflow-id="bugfix"]').click();
+    const bugfix = panel.getByTestId('wf-editor');
+    await expect(bugfix).toHaveAttribute('data-workflow-id', 'bugfix');
+    const first = bugfix.getByTestId('wf-node').first();
+    const nodeId = await first.getAttribute('data-node-id');
+    await first.locator('.wf-node-title').click();
+    await win.keyboard.press('Control+B');
+    await win.keyboard.press('Control+S');
+    await expect(bugfix.getByTestId('wf-editor-name')).toHaveText('Bugfix (copy)');
+    await expect(bugfix).not.toHaveAttribute('data-workflow-id', 'bugfix');
+    await expect(bugfix.locator(`[data-testid="wf-node"][data-node-id="${nodeId}"]`)).toHaveAttribute(
+      'data-mode',
+      'bypassed',
+    );
+    await panel.locator('[data-testid="wf-library-item"][data-workflow-id="bugfix"]').click();
+    await expect(bugfix.locator(`[data-testid="wf-node"][data-node-id="${nodeId}"]`)).toHaveAttribute(
+      'data-mode',
+      'active',
+    );
+
     await panel.getByTestId('wf-new').click();
     await win.getByTestId('dialog-answer').fill('Echo');
     await win.getByTestId('dialog-answer').press('Enter');

@@ -170,7 +170,7 @@ export class WorkflowLibrary implements Disposable {
   async duplicate(id: string, name?: string): Promise<Workflow> {
     const source = this.get(id);
     if (!source) throw new OxyError('NOT_FOUND', `Workflow ${id} not found`);
-    const title = name?.trim() || (source.builtin ? source.workflow.name : `${source.workflow.name} (copy)`);
+    const title = name?.trim() || `${source.workflow.name} (copy)`;
     const wf: Workflow = {
       ...structuredClone(source.workflow),
       id: this.freshId(source.builtin ? `${source.workflow.id}-custom` : title),

@@ -32,7 +32,7 @@ describe('WorkflowLibrary', () => {
     await expect(lib.save({ ...lib.get('feature')!.workflow })).rejects.toThrow();
 
     const copy = await lib.duplicate('feature');
-    expect(copy).toMatchObject({ builtin: false, name: 'Feature' });
+    expect(copy).toMatchObject({ builtin: false, name: 'Feature (copy)' });
     expect(copy.id).not.toBe('feature');
 
     await lib.remove(wf.id);
