@@ -132,3 +132,126 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     await app.close();
   }
 });
+
+test('Workflows (beta): Review & fix loops review ⇄ fix on uncommitted changes and shows the fix as a diff', async () => {
+  test.setTimeout(120_000);
+  const repo = await gitRepo();
+  await writeFile(join(repo, 'README.md'), '# Reports\n\nCSV export.\n');
+  const claude = await claudeConfigDir();
+  const dir = await mkdtemp(join(tmpdir(), 'oxy-e2e-wf-'));
+  const log = join(dir, 'agents.jsonl');
+  const script = join(dir, 'script.json');
+  await writeFile(
+    script,
+    JSON.stringify({ Review: [{ verdict: 'changes' }, { verdict: 'approve' }], Fix: [{ writeFile: 'fixed.txt' }] }),
+  );
+  const { app, win } = await launchApp({
+    project: repo,
+    env: { CLAUDE_CONFIG_DIR: claude.dir, FAKE_WORKFLOW_LOG: log, FAKE_WORKFLOW_SCRIPT: script },
+  });
+  try {
+    await useFakeWorkflowClaude(win);
+    await win.getByTestId('group-add').first().click();
+    await win.getByTestId('add-tool-workflows').click();
+    const panel = win.getByTestId('wf-panel');
+    const toggle = panel.getByTestId('wf-sidebar-toggle');
+    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    // The library's Run button opens the run dialog directly.
+    const item = panel.locator('[data-testid="wf-library-item"][data-workflow-id="review-fix"]');
+    await item.hover();
+    await item.getByTestId('wf-library-run').click();
+    const dialog = win.getByTestId('wf-run-dialog');
+    // Commit is an optional step, off in this workflow.
+    await expect(dialog.getByTestId('wf-run-step-commit')).not.toBeChecked();
+    await dialog.getByTestId('wf-run-input-intent').fill('Document the CSV export.');
+    await dialog.getByTestId('wf-run-start').click();
+
+    const view = panel.getByTestId('wf-run-view');
+    await expect(view).toHaveAttribute('data-status', 'done', { timeout: 90_000 });
+    // Review asked for changes once, Fix changed a file, the second review approved.
+    const review = view.locator('[data-testid="wf-node"][data-node-id="review"]');
+    await expect(review.getByTestId('wf-node-status')).toContainText('#2');
+    await expect(view.getByTestId('wf-group-iteration')).toHaveText('done');
+    await expect(view.getByTestId('wf-results')).toContainText('Summary wrote this');
+    expect(await readFile(join(repo, 'fixed.txt'), 'utf8')).toContain('written by Fix');
+    expect(gitIn(repo, 'log', '--oneline').split('\n')).toHaveLength(1);
+    const run = (await runs(win))[0]!;
+    expect(run.executions['review#1']?.outputs['review']?.meta).toMatchObject({ verdict: 'changes' });
+    expect(run.executions['review#2']?.outputs['review']?.meta).toMatchObject({ verdict: 'approve' });
+    expect(run.loops['review-loop']).toMatchObject({ iteration: 2, done: true, exitReason: 'until' });
+
+    // The fix's CHANGESET lists its file and opens its diff.
+    await view.getByTestId('wf-results-close').click();
+    await view.locator('[data-testid="wf-node"][data-node-id="fix"] .wf-node-title').click();
+    const drawer = view.getByTestId('wf-drawer');
+    await drawer.getByTestId('wf-drawer-tab-outputs').click();
+    const file = drawer.locator('[data-testid="wf-changeset-file"][data-path="fixed.txt"]');
+    await expect(file).toBeVisible();
+    await file.click();
+    await expect(drawer.getByTestId('wf-diff').locator('.monaco-diff-editor')).toBeVisible();
+    await expect(drawer.getByTestId('wf-diff')).toContainText('written by Fix');
+  } finally {
+    await app.close();
+  }
+});
+
+test('Workflows (beta): a new workflow is built from the palette and the node search, connected, saved and run', async () => {
+  const { app, win } = await launchApp({ project: await gitRepo() });
+  try {
+    await win.getByTestId('group-add').first().click();
+    await win.getByTestId('add-tool-workflows').click();
+    const panel = win.getByTestId('wf-panel');
+    const toggle = panel.getByTestId('wf-sidebar-toggle');
+    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await panel.getByTestId('wf-new').click();
+    await win.getByTestId('dialog-answer').fill('Echo');
+    await win.getByTestId('dialog-answer').press('Enter');
+    const editor = panel.getByTestId('wf-editor');
+    await expect(editor.getByTestId('wf-editor-name')).toHaveText('Echo');
+    await expect(editor.getByTestId('wf-node')).toHaveCount(0);
+
+    // The palette adds an Input; a double-click on the canvas searches for Show.
+    await panel.getByTestId('wf-palette').getByRole('button', { name: '▸ Input' }).click();
+    await panel.locator('[data-testid="wf-palette-item"][data-type="oxy.input"]').click();
+    await expect(editor.getByTestId('wf-node')).toHaveCount(1);
+    await editor.locator('.react-flow__pane').dblclick({ position: { x: 40, y: 40 } });
+    await editor.getByTestId('wf-node-search-input').fill('show');
+    await editor.getByTestId('wf-node-search-input').press('Enter');
+    const show = editor.locator('[data-testid="wf-node"][data-node-type="oxy.show"]');
+    await expect(show).toBeVisible();
+    await expect(editor.getByTestId('wf-validation')).not.toHaveAttribute('data-errors', '0');
+
+    // Drag from the Input's output to the Show's input.
+    await editor.locator('.react-flow__controls-fitview').click();
+    const from = await editor.locator('[data-node-type="oxy.input"] [data-testid="wf-port-out-brief"]').boundingBox();
+    const to = await show.getByTestId('wf-port-in-value').boundingBox();
+    await win.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+    await win.mouse.down();
+    await win.mouse.move(to!.x + to!.width / 2, to!.y + to!.height / 2, { steps: 8 });
+    await win.mouse.up();
+    await expect(editor.locator('.react-flow__edge')).toHaveCount(1);
+    await expect(editor.getByTestId('wf-validation')).toHaveAttribute('data-errors', '0');
+
+    // Ctrl+S saves it into the library.
+    await editor.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+    await win.keyboard.press('Control+S');
+    await expect(editor.getByTestId('wf-dirty')).toBeHidden();
+    const { entries } = (await win.evaluate(() => window.oxy.invoke('workflows:library', {}))) as {
+      entries: { workflow: { name: string; nodes: unknown[]; links: { from: string[]; to: string[] }[] } }[];
+    };
+    const saved = entries.find((e) => e.workflow.name === 'Echo')!.workflow;
+    expect(saved.nodes).toHaveLength(2);
+    expect(saved.links).toEqual([expect.objectContaining({ from: ['input', 'brief'], to: ['show', 'value'] })]);
+
+    // Running it needs no agent: the result shows the typed text.
+    await win.keyboard.press('Control+Enter');
+    const dialog = win.getByTestId('wf-run-dialog');
+    await dialog.getByTestId('wf-run-input-input').fill('Hello from the run dialog');
+    await dialog.getByTestId('wf-run-start').click();
+    const view = panel.getByTestId('wf-run-view');
+    await expect(view).toHaveAttribute('data-status', 'done');
+    await expect(view.getByTestId('wf-results')).toContainText('Hello from the run dialog');
+  } finally {
+    await app.close();
+  }
+});

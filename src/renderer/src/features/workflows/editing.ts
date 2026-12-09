@@ -167,3 +167,26 @@ export function duplicateNodes(wf: Workflow, ids: readonly string[]): { wf: Work
     });
   return { wf: { ...wf, nodes: [...wf.nodes, ...copies], links: [...wf.links, ...links] }, ids: [...map.values()] };
 }
+
+/**
+ * Node search over title, category, description and port types (`REVIEW` lists nodes with REVIEW ports); title
+ * matches first.
+ */
+export function searchNodes(catalog: Catalog, q: string) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = (title: string) => {
+    const t = title.toLowerCase();
+    const query = terms.join(' ');
+    return t === query ? 0 : t.startsWith(query) ? 1 : terms.every((x) => t.includes(x)) ? 2 : 3;
+  };
+  return [...catalog.values()]
+    .filter((d) => {
+      const hay = [d.title, d.category, d.description, ...d.inputs.map((p) => p.type), ...d.outputs.map((p) => p.type)]
+        .join(' ')
+        .toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    })
+    .map((d, i) => ({ d, i, r: rank(d.title) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.d);
+}

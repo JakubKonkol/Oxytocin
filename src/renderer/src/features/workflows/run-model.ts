@@ -4,12 +4,17 @@ import type { NodeExecution, NodeStatus, RunStatus, WorkflowRun } from '@shared/
 
 /** Pure helpers for run mode (node states, labels). */
 
-/** The latest execution of a node (the highest iteration of a loop node). */
+/**
+ * The execution of a node to show: the highest iteration of a loop node, unless it was skipped (the loop ended
+ * before it) and an earlier one ran.
+ */
 export function latestExec(run: WorkflowRun, nodeId: string): NodeExecution | undefined {
   let best: NodeExecution | undefined;
   for (const x of Object.values(run.executions)) {
     if (x.nodeId !== nodeId) continue;
-    if (!best || (x.iteration ?? 0) > (best.iteration ?? 0)) best = x;
+    if (!best) best = x;
+    else if ((best.status === 'skipped') !== (x.status === 'skipped')) best = x.status === 'skipped' ? best : x;
+    else if ((x.iteration ?? 0) > (best.iteration ?? 0)) best = x;
   }
   return best;
 }

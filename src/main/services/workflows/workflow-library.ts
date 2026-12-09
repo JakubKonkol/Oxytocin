@@ -156,6 +156,7 @@ export class WorkflowLibrary implements Disposable {
       id: this.freshId(name),
       name: name.trim().slice(0, 80) || 'New workflow',
       description: '',
+      defaults: { agent: { launch: 'claude-code' } },
       settings: {},
       nodes: [],
       links: [],

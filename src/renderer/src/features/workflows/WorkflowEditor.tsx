@@ -11,7 +11,7 @@ import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { Kbd } from '../../ui/Kbd';
 import { notify } from '../../ui/Toast';
-import { addNode, duplicateNodes, toggleMode } from './editing';
+import { addNode, duplicateNodes, searchNodes, toggleMode } from './editing';
 import { SettingsDialog } from './SettingsDialog';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { type CanvasCommands, errorText, setFocusedCanvas } from './workflows-actions';
@@ -42,17 +42,6 @@ export async function saveWorkflow(projectId: string, id: string): Promise<Workf
     notify('error', 'The workflow could not be saved', { description: errorText(e) });
     return null;
   }
-}
-
-/** Fuzzy-ish match over title, category, description and port types (`REVIEW` lists nodes with REVIEW ports). */
-function searchNodes(catalog: Catalog, q: string) {
-  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return [...catalog.values()].filter((d) => {
-    const hay = [d.title, d.category, d.description, ...d.inputs.map((p) => p.type), ...d.outputs.map((p) => p.type)]
-      .join(' ')
-      .toLowerCase();
-    return terms.every((t) => hay.includes(t));
-  });
 }
 
 function NodeSearch({
