@@ -120,6 +120,17 @@ review → tests) from a template. The work happens in its own git worktree that
 end. A flow view shows who does what, and you can take over any agent's terminal. Ensemble is in beta: keep an eye on
 running tasks.
 
+### 🕸️ Workflows: agents as a node graph (beta)
+
+Build the process your agents follow as a graph on a canvas, ComfyUI-style: drop nodes for roles (Specs, Plan,
+Implement, Review, Fix, Write tests, Research, Summary), inputs (a prompt, the Scratchpad, files, uncommitted
+changes), approvals and outputs, connect their typed ports, pick the agent, model and effort per node and press
+*Run*. Built-in workflows — *Feature*, *Review & fix*, *Research*, *Bugfix*, *Spec only* — are ready to run or
+duplicate; yours live in `~/.oxytocin/workflows` and are shared by every project. A run shows each node's state,
+cost and output, pauses for your approval (*Request changes* goes back to the same agent), repeats review ⇄ fix until
+the review approves, and opens each agent's live terminal in a drawer. **Ctrl+B** bypasses a node, like in ComfyUI.
+Workflows is experimental: the format and the node set may still change.
+
 ### ▶️ Run your apps
 
 The **Run** tool finds what a project can run — npm scripts, .NET, Django/FastAPI, Go, Rust, Spring Boot, Docker

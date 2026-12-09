@@ -20,6 +20,7 @@ import { ShortcutsDialog } from '../features/keybindings/ShortcutsDialog';
 import { focusScratchpad } from '../features/tools/tools';
 import { focusWhenReady, revealSidebarSection } from '../features/tools/sidebar-sections';
 import { EnsembleStatusItem, useEnsembleNeedsCount } from '../features/ensemble/EnsembleStatusItem';
+import { useWorkflowNeedsCount, WorkflowsStatusItem } from '../features/workflows/WorkflowsStatusItem';
 
 /** "<project> — <active panel> — Oxytocin". */
 function useWindowTitle(): string {
@@ -29,7 +30,7 @@ function useWindowTitle(): string {
     panel?.terminalId ? s.terminals[panel.terminalId]?.title : undefined,
   );
   const panelTitle = terminalTitle ?? panel?.title;
-  const waiting = useWaitingCount() + useEnsembleNeedsCount();
+  const waiting = useWaitingCount() + useEnsembleNeedsCount() + useWorkflowNeedsCount();
   useAttentionBadge(waiting);
   const parts = [project?.name, project ? panelTitle : undefined, 'Oxytocin'].filter(Boolean);
   const title = `${waiting > 0 ? `(${waiting}) ` : ''}${parts.join(' — ')}`;
@@ -119,6 +120,7 @@ export function AppLayout() {
           <>
             <ActivityStatusItems />
             <EnsembleStatusItem />
+            <WorkflowsStatusItem />
             <PluginStatusItems alignment="left" />
           </>
         }

@@ -88,6 +88,8 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     await expect(view).toBeVisible();
     await expect(view.locator('[data-testid="wf-need"][data-kind="approval"]')).toBeVisible({ timeout: 60_000 });
     await expect(view.locator('[data-testid="wf-node"][data-node-id="specs"]')).toHaveAttribute('data-status', 'done');
+    // The status bar shows the active run and what it waits for.
+    await expect(win.getByTestId('status-workflows')).toContainText('1 needs you');
     await view.getByTestId('wf-need-review').click();
     const approval = win.getByTestId('wf-approval');
     await expect(approval.getByTestId('wf-approval-document')).toContainText('Specs wrote this (round 1)');
@@ -109,6 +111,7 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     // Done: the spec is saved into the project and shown as the result; the run's files are cleaned up.
     await expect(view).toHaveAttribute('data-status', 'done', { timeout: 60_000 });
     await expect(view.getByTestId('wf-results')).toContainText('round 2, revised');
+    await expect(win.getByTestId('status-workflows')).toBeHidden();
     const specs = await readdir(join(repo, 'docs/specs'));
     expect(specs).toHaveLength(1);
     expect(await readFile(join(repo, 'docs/specs', specs[0]!), 'utf8')).toContain('## Requirements');

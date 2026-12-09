@@ -78,6 +78,12 @@ where they are cheap. Ensemble stays (Stage 06 — removal — is **not** part o
   E2E `tests/e2e/workflows.spec.ts` with the fake CLI `tests/fixtures/agents/node_modules/@anthropic-ai/claude-code/workflow.js`
   (reads the assignment file, submits every listed output with its sections; scripted per node title through
   `$FAKE_WORKFLOW_SCRIPT`).
-- Next: unit tests for `editing.ts` / `run-model.ts`; E2E for the editor (new workflow, palette, connecting ports,
-  save) and for a writer workflow (Feature / Review & fix with the review loop); status bar item; README and
-  `docs/planned-features/README.md` status.
+- 2026-12-09 — Unit tests (`editing.test.ts`, `run-model.test.ts`, `workflow-library.test.ts`); E2E stories for the
+  editor (new workflow, palette, node search, dragging a link, Ctrl+S, running it) and Review & fix (review ⇄ fix loop,
+  changeset diff in the drawer); `--repeat-each=5` green. Status bar item (`WorkflowsStatusItem.tsx`) and needs in the
+  attention badge. README feature section; plan status updated.
+- Open (beyond this beta): custom nodes and *Save as custom node* (Stage 04), Command and Route nodes, worktree runs
+  and the run queue, *Run from here*, resuming interrupted runs with `--resume` (they are marked interrupted and can be
+  retried), groups/loop wrapping and notes editing from the canvas (Ctrl+G / Ctrl+L), copy/paste, auto-layout, the
+  list view, the project menu's *Run workflow…*, Ctrl+Shift+J jumping to workflow needs, removal of Ensemble
+  (Stage 06).

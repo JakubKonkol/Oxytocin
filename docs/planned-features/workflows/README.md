@@ -1,6 +1,6 @@
 # Workflows — feature plan
 
-Date: 2026-12-09. Oxytocin base revision: `4cf887b` (0.9.19). Status: **proposal**, not implemented.
+Date: 2026-12-09. Oxytocin base revision: `4cf887b` (0.9.19). Status: **beta implemented** (experimental; Stages 01–03, see [progress.md](progress.md) for what exists and what is open).
 
 **Workflows** lets a user build, save and run their own multi-agent processes for the open project as a **node graph
 on a canvas**, in the spirit of ComfyUI: drop predefined or custom nodes on the board, connect typed outputs to typed

@@ -27,6 +27,8 @@ and the project uses [Semantic Versioning](https://semver.org/) (0.x until the p
     with *Request changes* (the same agent revises) and the results. Agents talk to Oxytocin through
     `/mcp/workflows` (`oxy_workflow_submit` and friends); their working files live in `.oxy/workflows` (ignored by
     git) and are cleaned up after the run.
+  - The status bar shows the active run (its cost and how many things wait for you) and opens it; approvals and
+    questions count in the window's attention badge.
   - Beta limits: one run at a time per project, runs use the current checkout (no worktrees yet), no custom nodes
     yet. Ensemble stays available.
 
