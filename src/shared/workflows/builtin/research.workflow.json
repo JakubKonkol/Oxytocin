@@ -1,0 +1,113 @@
+{
+  "format": "oxytocin.workflow",
+  "v": 1,
+  "id": "research",
+  "name": "Research",
+  "description": "Three independent research agents (codebase, external docs, alternatives) in parallel, merged into one Markdown document.",
+  "builtin": true,
+  "defaults": {
+    "agent": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "medium", "permissionMode": "default" }
+  },
+  "settings": {
+    "instructions": "",
+    "workspace": "current-checkout",
+    "maxConcurrentAgents": 3,
+    "keepFiles": "on-failure"
+  },
+  "nodes": [
+    {
+      "id": "question",
+      "type": "oxy.input",
+      "typeVersion": 1,
+      "title": "Question",
+      "pos": [0, 260],
+      "mode": "active",
+      "widgets": { "text": "", "askAtRun": true, "label": "What do you want to find out?" }
+    },
+    {
+      "id": "research-code",
+      "type": "oxy.research",
+      "typeVersion": 1,
+      "title": "Research: codebase",
+      "pos": [380, 40],
+      "mode": "active",
+      "widgets": { "angle": "codebase", "focus": "", "depth": "standard", "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "research-docs",
+      "type": "oxy.research",
+      "typeVersion": 1,
+      "title": "Research: external docs",
+      "pos": [380, 280],
+      "mode": "active",
+      "widgets": { "angle": "external", "focus": "", "depth": "standard", "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "research-alternatives",
+      "type": "oxy.research",
+      "typeVersion": 1,
+      "title": "Research: alternatives",
+      "pos": [380, 520],
+      "mode": "active",
+      "widgets": { "angle": "alternatives", "focus": "", "depth": "standard", "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "synthesize",
+      "type": "oxy.synthesize",
+      "typeVersion": 1,
+      "pos": [780, 260],
+      "mode": "active",
+      "widgets": { "format": "report", "resolveConflicts": true, "instructions": "" },
+      "agent": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "high", "permissionMode": "default" }
+    },
+    {
+      "id": "save",
+      "type": "oxy.save-file",
+      "typeVersion": 1,
+      "pos": [1160, 260],
+      "mode": "bypassed",
+      "widgets": { "path": "docs/research/{{date}}-{{slug}}.md", "ifExists": "ask" }
+    },
+    {
+      "id": "show",
+      "type": "oxy.show",
+      "typeVersion": 1,
+      "title": "Research report",
+      "pos": [1500, 260],
+      "mode": "active",
+      "widgets": { "title": "Research report", "openWhenDone": true }
+    }
+  ],
+  "links": [
+    { "id": "l1", "from": ["question", "brief"], "to": ["research-code", "question"] },
+    { "id": "l2", "from": ["question", "brief"], "to": ["research-docs", "question"] },
+    { "id": "l3", "from": ["question", "brief"], "to": ["research-alternatives", "question"] },
+    { "id": "l4", "from": ["research-code", "report"], "to": ["synthesize", "reports"] },
+    { "id": "l5", "from": ["research-docs", "report"], "to": ["synthesize", "reports"] },
+    { "id": "l6", "from": ["research-alternatives", "report"], "to": ["synthesize", "reports"] },
+    { "id": "l7", "from": ["question", "brief"], "to": ["synthesize", "question"] },
+    { "id": "l8", "from": ["synthesize", "document"], "to": ["save", "document"] },
+    { "id": "l9", "from": ["save", "document"], "to": ["show", "value"] }
+  ],
+  "groups": [
+    {
+      "id": "parallel-research",
+      "title": "Independent research (parallel)",
+      "nodes": ["research-code", "research-docs", "research-alternatives"],
+      "bounds": [340, -20, 360, 760],
+      "color": "sky"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "text": "Save to file is bypassed. Turn it on to write the report to docs/research/.",
+      "bounds": [1140, 420, 300, 70]
+    }
+  ],
+  "createdAt": 0,
+  "updatedAt": 0
+}

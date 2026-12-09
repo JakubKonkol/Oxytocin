@@ -1,0 +1,87 @@
+{
+  "format": "oxytocin.workflow",
+  "v": 1,
+  "id": "spec-only",
+  "name": "Spec only",
+  "description": "Turn a prompt or the scratchpad into an approved specification saved in the project.",
+  "builtin": true,
+  "defaults": {
+    "agent": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "high", "permissionMode": "default" }
+  },
+  "settings": {
+    "instructions": "",
+    "workspace": "current-checkout",
+    "maxConcurrentAgents": 1,
+    "keepFiles": "on-failure"
+  },
+  "nodes": [
+    {
+      "id": "scratchpad",
+      "type": "oxy.scratchpad",
+      "typeVersion": 1,
+      "pos": [0, 120],
+      "mode": "active",
+      "widgets": { "section": "", "clearAfterRun": false }
+    },
+    {
+      "id": "input",
+      "type": "oxy.input",
+      "typeVersion": 1,
+      "pos": [340, 160],
+      "mode": "active",
+      "widgets": { "text": "", "askAtRun": true, "label": "Anything to add to the scratchpad notes?" },
+      "widgetInputs": []
+    },
+    {
+      "id": "specs",
+      "type": "oxy.specs",
+      "typeVersion": 1,
+      "pos": [700, 160],
+      "mode": "active",
+      "widgets": { "detail": "thorough", "askQuestions": true, "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "approve-spec",
+      "type": "oxy.approval",
+      "typeVersion": 1,
+      "title": "Approve spec",
+      "pos": [1060, 160],
+      "mode": "active",
+      "widgets": { "title": "Approve the specification", "allowEdit": true, "onReject": "stop" }
+    },
+    {
+      "id": "save",
+      "type": "oxy.save-file",
+      "typeVersion": 1,
+      "pos": [1400, 160],
+      "mode": "active",
+      "widgets": { "path": "docs/specs/{{date}}-{{slug}}.md", "ifExists": "ask" }
+    },
+    {
+      "id": "show",
+      "type": "oxy.show",
+      "typeVersion": 1,
+      "pos": [1740, 160],
+      "mode": "active",
+      "widgets": { "title": "Specification", "openWhenDone": true }
+    }
+  ],
+  "links": [
+    { "id": "l1", "from": ["scratchpad", "text"], "to": ["input", "context"] },
+    { "id": "l2", "from": ["input", "brief"], "to": ["specs", "brief"] },
+    { "id": "l3", "from": ["specs", "spec"], "to": ["approve-spec", "document"] },
+    { "id": "l4", "from": ["approve-spec", "approved"], "to": ["save", "document"] },
+    { "id": "l5", "from": ["save", "document"], "to": ["show", "value"] }
+  ],
+  "groups": [],
+  "notes": [
+    {
+      "id": "n1",
+      "text": "The scratchpad text arrives as context of the brief. To use only the scratchpad, convert Input's text widget to an input and link Scratchpad to it.",
+      "bounds": [0, 360, 420, 90]
+    }
+  ],
+  "createdAt": 0,
+  "updatedAt": 0
+}

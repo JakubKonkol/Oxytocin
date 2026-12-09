@@ -1,0 +1,134 @@
+{
+  "format": "oxytocin.workflow",
+  "v": 1,
+  "id": "feature",
+  "name": "Feature",
+  "description": "Specify, approve, implement, review ⇄ fix (up to 2 rounds) against the spec, optionally commit, summarize.",
+  "builtin": true,
+  "defaults": {
+    "agent": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "high", "permissionMode": "acceptEdits" }
+  },
+  "settings": {
+    "instructions": "",
+    "workspace": "current-checkout",
+    "maxConcurrentAgents": 3,
+    "keepFiles": "on-failure"
+  },
+  "nodes": [
+    {
+      "id": "input",
+      "type": "oxy.input",
+      "typeVersion": 1,
+      "pos": [0, 200],
+      "mode": "active",
+      "widgets": { "text": "", "askAtRun": true, "label": "What should be built?" }
+    },
+    {
+      "id": "specs",
+      "type": "oxy.specs",
+      "typeVersion": 1,
+      "pos": [360, 160],
+      "mode": "active",
+      "widgets": { "detail": "standard", "askQuestions": true, "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "approve-spec",
+      "type": "oxy.approval",
+      "typeVersion": 1,
+      "title": "Approve spec",
+      "pos": [720, 160],
+      "mode": "active",
+      "widgets": { "title": "Approve the specification", "allowEdit": true, "onReject": "stop" }
+    },
+    {
+      "id": "implement",
+      "type": "oxy.implement",
+      "typeVersion": 1,
+      "pos": [1080, 160],
+      "mode": "active",
+      "widgets": { "verify": "", "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "review",
+      "type": "oxy.review",
+      "typeVersion": 1,
+      "pos": [1480, 120],
+      "mode": "active",
+      "widgets": { "strictness": "strict", "focus": "", "runChecks": "", "instructions": "" },
+      "agent": { "launch": "claude-code", "model": "claude-opus-5-5", "effort": "xhigh", "permissionMode": "default" }
+    },
+    {
+      "id": "fix",
+      "type": "oxy.fix",
+      "typeVersion": 1,
+      "pos": [1840, 120],
+      "mode": "active",
+      "widgets": { "session": "new", "minSeverity": "minor", "instructions": "" },
+      "agent": "inherit"
+    },
+    {
+      "id": "commit",
+      "type": "oxy.commit",
+      "typeVersion": 1,
+      "pos": [2260, 160],
+      "mode": "bypassed",
+      "widgets": { "style": "repository", "includeBaselineFiles": false, "instructions": "" },
+      "agent": { "launch": "claude-code", "model": "claude-haiku-5-5", "effort": "low", "permissionMode": "default" }
+    },
+    {
+      "id": "summary",
+      "type": "oxy.summary",
+      "typeVersion": 1,
+      "pos": [2620, 160],
+      "mode": "active",
+      "widgets": { "audience": "me", "instructions": "" },
+      "agent": { "launch": "claude-code", "model": "claude-sonnet-5-5", "effort": "low", "permissionMode": "default" }
+    }
+  ],
+  "links": [
+    { "id": "l1", "from": ["input", "brief"], "to": ["specs", "brief"] },
+    { "id": "l2", "from": ["specs", "spec"], "to": ["approve-spec", "document"] },
+    { "id": "l3", "from": ["approve-spec", "approved"], "to": ["implement", "spec"] },
+    { "id": "l4", "from": ["implement", "changes"], "to": ["review", "changes"] },
+    { "id": "l5", "from": ["approve-spec", "approved"], "to": ["review", "spec"] },
+    { "id": "l6", "from": ["review", "review"], "to": ["fix", "review"] },
+    { "id": "l7", "from": ["review", "changes"], "to": ["fix", "changes"] },
+    { "id": "l8", "from": ["approve-spec", "approved"], "to": ["fix", "spec"] },
+    { "id": "l9", "from": ["fix", "changes"], "to": ["review", "changes"], "carried": true },
+    { "id": "l10", "from": ["review", "review"], "to": ["review", "previous"], "carried": true },
+    { "id": "l11", "from": ["fix", "changes"], "to": ["commit", "changes"] },
+    { "id": "l12", "from": ["approve-spec", "approved"], "to": ["commit", "context"] },
+    { "id": "l13", "from": ["commit", "changes"], "to": ["summary", "changes"] },
+    { "id": "l14", "from": ["approve-spec", "approved"], "to": ["summary", "spec"] },
+    { "id": "l15", "from": ["review", "review"], "to": ["summary", "reviews"] },
+    { "id": "l16", "from": ["implement", "notes"], "to": ["summary", "notes"] },
+    { "id": "l17", "from": ["fix", "notes"], "to": ["summary", "notes"] },
+    { "id": "l18", "from": ["commit", "commit"], "to": ["summary", "commit"] }
+  ],
+  "groups": [
+    {
+      "id": "review-loop",
+      "title": "Review + fix",
+      "nodes": ["review", "fix"],
+      "bounds": [1440, 40, 760, 420],
+      "color": "red",
+      "loop": {
+        "maxIterations": 2,
+        "until": { "node": "review", "port": "review", "equals": "approve" },
+        "finalCheck": true,
+        "onLimit": "ask"
+      }
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "text": "Commit is bypassed (Ctrl+B). Turn it on here or in the run dialog to commit the result before the summary.",
+      "bounds": [2240, 420, 320, 90]
+    }
+  ],
+  "createdAt": 0,
+  "updatedAt": 0
+}
