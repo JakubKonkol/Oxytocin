@@ -323,4 +323,109 @@ describe('workflow engine', () => {
     d.send({ type: 'continue-limit' });
     expect(d.run.status).toBe('running');
   });
+  it('a message queued while another is typed is delivered after it', () => {
+    const d = new Driver(builtinWorkflow('spec-only')!, { input: 'more' }).start();
+    d.send({ type: 'builtin-done', key: 'scratchpad', outputs: { text: { type: 'TEXT', text: 'n', producedAt: 0 } } });
+    d.send({ type: 'node-started', key: 'specs', terminalId: 't', cliSessionId: 's' });
+    d.send({ type: 'agent-state', key: 'specs', state: 'idle' });
+    d.send({ type: 'ask', key: 'specs', questionId: 'q1', question: 'Which format?' });
+    // The assignment is being typed; the user's answer arrives meanwhile.
+    d.send({ type: 'answer', questionId: 'q1', answer: 'CSV', deliver: true });
+    expect(d.run.executions['specs']!.agent!.pending).toContain('CSV');
+    d.effects = [];
+    d.send({ type: 'delivered', key: 'specs' });
+    expect(d.run.executions['specs']!.agent!.pending).toContain('CSV');
+    expect(d.effects).toContainEqual(expect.objectContaining({ type: 'deliver', key: 'specs' }));
+    expect((d.effects.find((e) => e.type === 'deliver') as { text?: string }).text).toContain('CSV');
+    d.send({ type: 'delivered', key: 'specs' });
+    expect(d.run.executions['specs']!.agent!.pending).toBeUndefined();
+  });
+
+  it('a retried revision creates its approval again; a retry keeps what the run cost', () => {
+    const d = new Driver(builtinWorkflow('spec-only')!, { input: 'more' }).start();
+    d.send({ type: 'builtin-done', key: 'scratchpad', outputs: { text: { type: 'TEXT', text: 'n', producedAt: 0 } } });
+    d.agent('specs', { spec: doc('SPEC', 'v1') });
+    d.send({ type: 'usage', costs: { specs: { costUsd: 2, tokens: 100 } } });
+    expect(d.run.costUsd).toBe(2);
+    d.send({ type: 'approval', key: 'approve-spec', decision: 'changes', comment: 'Add R2' });
+    d.send({ type: 'agent-state', key: 'specs', state: 'exited' });
+    expect(d.status('specs')).toBe('failed');
+    d.send({ type: 'retry', key: 'specs' });
+    // The approval waits for the new document (it is created again once specs submits).
+    expect(d.run.executions['approve-spec']).toBeUndefined();
+    expect(d.run.costUsd).toBe(2);
+    d.takeStarts();
+    d.send({ type: 'node-started', key: 'specs', terminalId: 't2', cliSessionId: 'other' });
+    d.send({ type: 'usage', costs: { specs: { costUsd: 0.5, tokens: 10 } } });
+    expect(d.run.costUsd).toBe(2.5);
+    d.send({ type: 'agent-state', key: 'specs', state: 'idle' });
+    d.send({ type: 'delivered', key: 'specs' });
+    d.send({ type: 'submit', key: 'specs', outputs: { spec: doc('SPEC', 'v2') }, summary: 'again' });
+    expect(d.status('approve-spec')).toBe('waiting-user');
+    expect(d.run.executions['approve-spec']!.inputs['document']![0]!.content).toBe('v2');
+    expect(d.run.needs.some((n) => n.kind === 'approval')).toBe(true);
+  });
+
+  it('a skipped revision asks the approval again', () => {
+    const d = new Driver(builtinWorkflow('spec-only')!, { input: 'more' }).start();
+    d.send({ type: 'builtin-done', key: 'scratchpad', outputs: { text: { type: 'TEXT', text: 'n', producedAt: 0 } } });
+    d.agent('specs', { spec: doc('SPEC', 'v1') });
+    d.send({ type: 'approval', key: 'approve-spec', decision: 'changes', comment: 'Add R2' });
+    d.send({ type: 'agent-state', key: 'specs', state: 'exited' });
+    d.send({ type: 'skip', key: 'specs' });
+    expect(d.run.needs.filter((n) => n.kind === 'approval').map((n) => n.key)).toEqual(['approve-spec']);
+    d.send({ type: 'approval', key: 'approve-spec', decision: 'approve' });
+    expect(d.status('approve-spec')).toBe('done');
+  });
+
+  it('a loop failing at its limit starts nothing more; a late tick leaves a finished run alone', () => {
+    const wf = builtinWorkflow('review-fix')!;
+    const failing = {
+      ...wf,
+      groups: wf.groups.map((g) =>
+        g.loop ? { ...g, loop: { ...g.loop, maxIterations: 1, finalCheck: false, onLimit: 'fail' as const } } : g,
+      ),
+      settings: { ...wf.settings, maxDurationMin: 1 },
+    };
+    const d = new Driver(failing, { intent: 'x' }).start();
+    d.send({ type: 'builtin-done', key: 'changes', outputs: { changes: changes('T1', ['a.ts']) } });
+    d.takeStarts();
+    d.agent('review#1', { review: review('changes'), changes: changes('T1', ['a.ts']) });
+    d.takeStarts();
+    d.agent('fix#1', { changes: changes('T2', ['a.ts']), notes: doc('DOCUMENT', 'fixed') });
+    expect(d.run.status).toBe('failed');
+    expect(d.takeStarts()).toEqual([]);
+    expect(Object.values(d.run.executions).some((x) => x.status === 'starting')).toBe(false);
+    d.now += 5 * 60_000;
+    d.send({ type: 'tick' });
+    expect(d.run.status).toBe('failed');
+  });
+
+  it('skips the final check when the checking node depends on a writer of its own iteration', () => {
+    const wf = builtinWorkflow('review-fix')!;
+    // Review checks the edit of the same iteration (edit → review, not carried): the last edit was already checked.
+    const link = (id: string, from: [string, string], to: [string, string]) => ({ id, from, to });
+    const plain = {
+      ...wf,
+      nodes: wf.nodes.map((n) => (n.id === 'fix' ? { ...n, type: 'oxy.agent', widgets: { access: 'edit' } } : n)),
+      links: [
+        ...wf.links.filter((l) => l.from[0] !== 'fix' && l.to[0] !== 'fix' && l.to[1] !== 'changes'),
+        link('p1', ['changes', 'changes'], ['fix', 'changes']),
+        link('p2', ['fix', 'changes'], ['review', 'changes']),
+        link('p3', ['review', 'changes'], ['commit', 'changes']),
+        link('p4', ['commit', 'changes'], ['summary', 'changes']),
+      ],
+      groups: wf.groups.map((g) => (g.loop ? { ...g, loop: { ...g.loop, maxIterations: 1, finalCheck: true } } : g)),
+    };
+    const d = new Driver(plain, { intent: 'x' }).start();
+    d.send({ type: 'builtin-done', key: 'changes', outputs: { changes: changes('T1', ['a.ts']) } });
+    expect(d.takeStarts()).toEqual(['fix#1']);
+    d.agent('fix#1', { changes: changes('T2', ['a.ts']), notes: doc('DOCUMENT', 'fixed') });
+    expect(d.takeStarts()).toEqual(['review#1']);
+    d.agent('review#1', { review: review('changes'), changes: changes('T2', ['a.ts']) });
+    // No check-only iteration that could never run: the loop asks at its limit.
+    expect(d.run.loops['review-loop']!.checkOnly).toBeFalsy();
+    expect(d.run.needs.some((n) => n.kind === 'loop-limit')).toBe(true);
+    expect(d.run.status).toBe('running');
+  });
 });

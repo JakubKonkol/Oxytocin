@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -77,7 +77,7 @@ describe('workflow snapshots', () => {
     expect(await fileInTree({ gitPath: 'git', cwd: dir, tree: base.tree, path: 'new.txt', maxBytes: 1000 })).toBeNull();
     // No temporary index is left behind.
     expect((await stat(tmp)).isDirectory()).toBe(true);
-    expect(execFileSync('ls', ['-A', tmp]).toString().trim()).toBe('');
+    expect(await readdir(tmp)).toEqual([]);
   });
 
   it('works in a project subfolder (paths relative to the project)', async () => {
@@ -93,6 +93,33 @@ describe('workflow snapshots', () => {
     const files = await diffFiles({ gitPath: 'git', cwd: sub, base: base.tree, head: after.tree });
     expect(files.map((f) => f.path)).toEqual(['x.ts']);
     expect(await refTree({ gitPath: 'git', cwd: sub, ref: 'HEAD', mergeBase: false })).toBe(base.headTree);
+    // A ref from an agent's output is never read as an option.
+    await expect(refTree({ gitPath: 'git', cwd: sub, ref: '--output=x', mergeBase: false })).rejects.toThrow(
+      'Not a Git ref',
+    );
+
+    // A commit with a file outside the project folder is not the run's changes.
+    const { head } = await headOf({ gitPath: 'git', cwd: sub });
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', 'both');
+    const check = await commitCheck({ gitPath: 'git', cwd: sub, oldHead: head, allowed: ['x.ts'] });
+    expect(check.ok).toBe(false);
+    expect(check.files).toEqual(['/outside.txt', 'x.ts']);
+    expect(check.error).toContain('/outside.txt');
+  });
+
+  it('caps a large diff at a character boundary and reports it as truncated', async () => {
+    const base = await snap();
+    await writeFile(join(dir, 'a.txt'), 'ż'.repeat(5000) + '\n');
+    const after = await snap();
+    const capped = await diffPatch({ gitPath: 'git', cwd: dir, base: base.tree, head: after.tree, maxBytes: 301 });
+    expect(capped.truncated).toBe(true);
+    expect(capped.patch).not.toContain('\uFFFD');
+    expect(capped.patch).toContain('[… diff truncated]');
+    // A tree that does not exist (e.g. collected by git gc) is an error, not an empty diff.
+    await expect(
+      diffPatch({ gitPath: 'git', cwd: dir, base: base.tree, head: 'f'.repeat(40), maxBytes: 1000 }),
+    ).rejects.toThrow('git diff failed');
   });
 
   it('checks a Commit node: one new commit on the old HEAD with allowed files only', async () => {

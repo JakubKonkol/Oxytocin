@@ -11,6 +11,7 @@ import { useUiStore } from '../../stores/ui-store';
 import { Button } from '../../ui/Button';
 import { AppDialog } from '../../ui/Dialog';
 import { inputSized, ModelPicker } from '../ensemble/ui';
+import { customCommands } from './run-model';
 import { errorText } from './workflows-actions';
 import { useWorkflowsStore } from './workflows-store';
 
@@ -76,6 +77,8 @@ export function RunDialog({
     return out;
   };
 
+  // A workflow file can come from anyone (import): every command line it adds is shown before it runs.
+  const commands = customCommands(wf, agentNodes, agents);
   const missing = asked.some((n) => !inputs[n.id]?.trim());
   const blocked = !problems || hasErrors(problems) || missing || busy;
 
@@ -230,6 +233,19 @@ export function RunDialog({
                 </div>
               );
             })}
+          </section>
+        )}
+        {commands.length > 0 && (
+          <section className="flex flex-col gap-1 text-small" data-testid="wf-run-commands">
+            <span className="font-medium text-warning">
+              Custom commands: these run in a terminal. Run only workflows you trust.
+            </span>
+            {commands.map(({ node, text }) => (
+              <div key={node.id} className="flex min-w-0 gap-2">
+                <span className="flex-none text-fg-muted">{title(node, catalog)}</span>
+                <code className="min-w-0 font-mono break-all text-fg">{text}</code>
+              </div>
+            ))}
           </section>
         )}
         <section className="text-small text-fg-secondary">

@@ -80,6 +80,7 @@ export class WorkflowRunStore {
     });
     this.writing.set(id, next);
     await next;
+    if (this.writing.get(id) === next) this.writing.delete(id);
   }
 
   private async appendEvents(run: WorkflowRun): Promise<void> {
@@ -113,6 +114,7 @@ export class WorkflowRunStore {
     this.timers.delete(runId);
     this.pending.delete(runId);
     await this.writing.get(runId);
+    this.writing.delete(runId);
     this.appended.delete(runId);
     await rm(join(this.runsDir, `${runId}.json`), { force: true });
     await rm(this.privateDir(runId), { recursive: true, force: true }).catch(() => undefined);

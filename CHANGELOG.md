@@ -13,7 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/) (0.x until the p
   files, uncommitted git changes), approvals and outputs (save to a file, show, copy to the scratchpad), connected by
   typed links and loop groups (review ⇄ fix until the review approves).
   - **Library**: five built-in workflows (*Feature*, *Review & fix*, *Research*, *Bugfix*, *Spec only*) and your
-    own, shared by every project and stored in `~/.oxytocin/workflows`; new, duplicate, import, export, delete.
+    own, shared by every project and stored in `~/.oxytocin/workflows/workflows`; new, duplicate, import, export, delete.
     Built-ins are read-only: saving an edited one creates your copy.
   - **Editor**: a canvas with a minimap, a node palette (drag or click), double-click node search, port types that
     only connect to compatible ports, widgets and an agent picker (CLI, model, effort) on every node, continuous
@@ -30,8 +30,16 @@ and the project uses [Semantic Versioning](https://semver.org/) (0.x until the p
   - The status bar shows the active run (its cost and how many things wait for you) and opens it; approvals and
     questions count in the window's attention badge, and Ctrl+Shift+J jumps to a run that waits for you when no agent
     terminal does.
+  - The run dialog lists every custom command and extra CLI argument the workflow would run (workflow files can be
+    imported from anywhere). The run history keeps the newest 50 finished runs per project.
   - Beta limits: one run at a time per project, runs use the current checkout (no worktrees yet), no custom nodes
-    yet. Ensemble stays available.
+    yet. Ensemble stays available. Snapshot trees of a run are not pinned in git: after `git gc` removes unreachable
+    objects (two weeks by default), diffs of old runs can no longer be shown.
+
+### Fixed
+
+- **Git: Oxytocin started from a git hook or a tool that sets `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE`** no
+  longer reads another repository or index in the Changes panel; every git call works on the project's folder.
 
 ## [0.9.19] - 2026-12-04
 

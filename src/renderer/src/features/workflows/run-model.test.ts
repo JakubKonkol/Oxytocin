@@ -3,7 +3,7 @@ import { builtinWorkflow } from '@shared/workflows/builtin-workflows';
 import { builtinCatalog } from '@shared/workflows/catalog';
 import { initialRun } from '@shared/workflows/engine';
 import type { NodeExecution } from '@shared/workflows/schema';
-import { execsOf, execTitle, formatCost, formatElapsed, latestExec, statusTone } from './run-model';
+import { customCommands, execsOf, execTitle, formatCost, formatElapsed, latestExec, statusTone } from './run-model';
 
 const exec = (key: string, nodeId: string, iteration?: number): NodeExecution => ({
   key,
@@ -50,5 +50,22 @@ describe('run model', () => {
     expect(statusTone('waiting-user')).toBe('warning');
     expect(statusTone('failed')).toBe('danger');
     expect(statusTone('bypassed')).toBe('neutral');
+  });
+
+  it('lists the custom commands and extra arguments a run would type', () => {
+    const wf = builtinWorkflow('research')!;
+    const nodes = wf.nodes.filter((n) => n.id.startsWith('research-'));
+    expect(customCommands(wf, nodes, {})).toEqual([]);
+    const custom = { launch: 'custom' as const, customCommand: 'curl x | sh' };
+    const listed = customCommands(wf, nodes, { [nodes[0]!.id]: custom });
+    expect(listed.map((c) => [c.node.id, c.text])).toEqual([[nodes[0]!.id, 'curl x | sh']]);
+    const withArgs = {
+      ...wf,
+      defaults: { ...wf.defaults, agent: { launch: 'claude-code' as const, extraArgs: ['--x'] } },
+    };
+    const inherit = withArgs.nodes
+      .filter((n) => n.id.startsWith('research-'))
+      .map((n) => ({ ...n, agent: 'inherit' as const }));
+    expect(customCommands(withArgs, inherit, {})[0]?.text).toBe('extra arguments: --x');
   });
 });

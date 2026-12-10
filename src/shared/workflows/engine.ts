@@ -213,6 +213,8 @@ function apply(ctx: Ctx, e: EngineEvent): string | undefined {
     case 'resume':
       if (run.status !== 'paused') return 'The run is not paused.';
       run.status = 'running';
+      // Resuming a run paused by its cost or time limit continues past the limit (it would pause again at once).
+      if (run.needs.some((n) => n.kind === 'limit')) run.limitAcknowledged = true;
       run.needs = run.needs.filter((n) => n.kind !== 'limit');
       log(ctx, 'Resumed');
       return;
@@ -284,14 +286,18 @@ function apply(ctx: Ctx, e: EngineEvent): string | undefined {
       x.agent.delivered = true;
       x.agent.deliveredAt = ctx.now;
       x.agent.idleSince = undefined;
-      x.agent.pending = undefined;
-      dropNeeds(ctx, (n) => n.key === e.key && n.kind === 'delivery-failed');
+      // A message queued while this one was typed is still to be delivered.
+      if (x.agent.pending === x.agent.sending) x.agent.pending = undefined;
+      x.agent.sending = undefined;
+      dropNeeds(ctx, (n) => n.key === e.key && (n.kind === 'delivery-failed' || n.kind === 'agent-stuck'));
+      deliverIfNeeded(ctx, x);
       return;
     }
     case 'delivery-failed': {
       const x = run.executions[e.key];
       if (!x?.agent) return;
       x.agent.delivering = false;
+      x.agent.sending = undefined;
       addNeed(ctx, { kind: 'delivery-failed', key: e.key, text: `The message could not be typed: ${e.error}` });
       log(ctx, `Delivery failed: ${e.error}`, e.key, 'warning');
       return;
@@ -376,7 +382,13 @@ function apply(ctx: Ctx, e: EngineEvent): string | undefined {
         x.agent.costUsd = Math.max(c.costUsd, x.agent.costUsd ?? 0);
         x.agent.tokens = Math.max(c.tokens, x.agent.tokens ?? 0);
       }
-      for (const x of Object.values(run.executions)) total += x.agent?.costUsd ?? 0;
+      const live = new Set<string>();
+      for (const x of Object.values(run.executions)) {
+        total += x.agent?.costUsd ?? 0;
+        for (const s of x.agent?.usedSessions ?? []) live.add(s);
+      }
+      // Retried executions still cost what they cost (unless a current one resumed their session and counts it).
+      for (const r of run.retiredUsage ?? []) if (!r.sessions.some((s) => live.has(s))) total += r.costUsd;
       run.costUsd = total;
       const max = ctx.wf.settings.maxCostUsd;
       if (max && total >= max && run.status === 'running' && !run.limitAcknowledged) {
@@ -396,7 +408,7 @@ function apply(ctx: Ctx, e: EngineEvent): string | undefined {
 
 function schedule(ctx: Ctx): void {
   const order = topoOrder(ctx.wf) ?? ctx.wf.nodes.map((n) => n.id);
-  for (let pass = 0; pass < 50; pass++) {
+  for (let pass = 0; pass < 50 && ctx.run.status === 'running'; pass++) {
     let changed = false;
     for (const nodeId of order) {
       const g = loopGroupOf(ctx.wf, nodeId);
@@ -404,6 +416,8 @@ function schedule(ctx: Ctx): void {
       if (createInstance(ctx, nodeId, undefined)) changed = true;
     }
     for (const g of ctx.wf.groups) if (g.loop && processLoop(ctx, g, order)) changed = true;
+    // A loop's limit can fail the run: nothing more starts.
+    if (ctx.run.status !== 'running') return;
     if (startReady(ctx, order)) changed = true;
     if (!changed) break;
   }
@@ -630,6 +644,17 @@ function checkSet(ctx: Ctx, g: WorkflowGroup): Set<string> {
   return set;
 }
 
+/**
+ * A final check re-runs the checking node on the last fix. It is only possible (and useful) when the checking node
+ * does not depend on a writer of the same iteration: then the last iteration's changes were already checked.
+ */
+function finalCheckUseful(ctx: Ctx, g: WorkflowGroup): boolean {
+  const u = g.loop?.until?.node;
+  if (!u) return false;
+  const set = checkSet(ctx, g);
+  return [...ancestors(ctx.wf, u, new Set(g.nodes))].every((a) => set.has(a));
+}
+
 function untilMet(g: WorkflowGroup, x: NodeExecution | undefined): boolean {
   const until = g.loop?.until;
   if (!until || !x || x.status !== 'done') return false;
@@ -705,7 +730,7 @@ function processLoop(ctx: Ctx, g: WorkflowGroup, order: string[]): boolean {
     log(ctx, `Loop "${g.title}": iteration ${k + 1}`);
     return true;
   }
-  if (loop.finalCheck && until) {
+  if (loop.finalCheck && until && finalCheckUseful(ctx, g)) {
     ls.iteration = k + 1;
     ls.checkOnly = true;
     log(ctx, `Loop "${g.title}": final check after the last fix`);
@@ -956,11 +981,13 @@ function deliverIfNeeded(ctx: Ctx, x: NodeExecution): void {
   if (x.status !== 'running') return;
   if (!a.delivered) {
     a.delivering = true;
+    a.sending = a.pending;
     ctx.effects.push({ type: 'deliver', key: x.key, assignment: true, ...(a.pending ? { text: a.pending } : {}) });
     return;
   }
   if (a.pending) {
     a.delivering = true;
+    a.sending = a.pending;
     ctx.effects.push({ type: 'deliver', key: x.key, text: a.pending });
   }
 }
@@ -1005,7 +1032,13 @@ function tick(ctx: Ctx): void {
     }
   }
   const max = ctx.wf.settings.maxDurationMin;
-  if (max && ctx.run.startedAt && ctx.now - ctx.run.startedAt >= max * 60_000 && !ctx.run.limitAcknowledged) {
+  if (
+    max &&
+    ctx.run.status === 'running' &&
+    ctx.run.startedAt &&
+    ctx.now - ctx.run.startedAt >= max * 60_000 &&
+    !ctx.run.limitAcknowledged
+  ) {
     ctx.run.status = 'paused';
     addNeed(ctx, { kind: 'limit', text: `The run reached its time limit (${max} min).` });
   }
@@ -1194,6 +1227,19 @@ function retry(ctx: Ctx, key: string | undefined): string | undefined {
     return 'Only a failed, stopped or stuck node can be retried.';
   for (const x of targets) {
     if (isApprovalExec(ctx, x) && x.status === 'waiting-user') continue;
+    if (x.agent && (x.agent.costUsd || x.agent.tokens))
+      run.retiredUsage = [
+        ...(run.retiredUsage ?? []),
+        { costUsd: x.agent.costUsd ?? 0, tokens: x.agent.tokens ?? 0, sessions: x.agent.usedSessions ?? [] },
+      ];
+    // The producer of a revision starts over: its approval is created again with the new document.
+    if (x.revisionFor) {
+      const ax = run.executions[x.revisionFor];
+      if (ax && ax.status === 'waiting-user') {
+        delete run.executions[ax.key];
+        dropNeeds(ctx, (n) => n.key === ax.key);
+      }
+    }
     run.retried = { ...run.retried, [x.key]: x.attempts };
     if (x.agent?.cliSessionId) run.resumeSessions = { ...run.resumeSessions, [x.key]: x.agent.cliSessionId };
     if (x.agent?.terminalId) ctx.effects.push({ type: 'stop-agent', key: x.key, close: true });
@@ -1222,6 +1268,16 @@ function skip(ctx: Ctx, key: string): string | undefined {
   if (x.agent?.terminalId) ctx.effects.push({ type: 'stop-agent', key, close: false });
   dropNeeds(ctx, (n) => n.key === key);
   log(ctx, 'Bypassed by you; the run continues', key, 'warning');
+  // A skipped revision: the approval asks again about the document it has.
+  if (x.revisionFor) {
+    const ax = ctx.run.executions[x.revisionFor];
+    x.revisionFor = undefined;
+    if (ax && ax.status === 'waiting-user') {
+      const anode = nodeById(ctx.wf, ax.nodeId)!;
+      const adef = ctx.catalog.get(anode.type)!;
+      addNeed(ctx, { kind: 'approval', key: ax.key, text: str(widgetValue(adef, anode.widgets, 'title'), 'Approve') });
+    }
+  }
   if (ctx.run.status === 'failed') {
     ctx.run.status = 'running';
     ctx.run.endedAt = undefined;

@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { WorkflowRun } from '../../src/shared/workflows/schema';
 import { claudeConfigDir, gitIn, gitRepo } from './helpers/ensemble';
 import { launchApp, repoRoot } from './helpers/launch';
@@ -17,6 +17,14 @@ async function useFakeWorkflowClaude(win: Page): Promise<void> {
       window.oxy.invoke('settings:update', { 'ensemble.commands': { 'claude-code': command }, 'mcp.port': p }),
     [`node "${fakeWorkflowClaude}"`, port] as const,
   );
+}
+
+/** Opens the library sidebar once the panel knows its width (it starts collapsed in a narrow panel). */
+async function showLibrary(panel: Locator): Promise<void> {
+  await expect(panel).toHaveAttribute('data-measured', 'true');
+  const toggle = panel.getByTestId('wf-sidebar-toggle');
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+  await expect(panel.getByTestId('wf-library')).toBeVisible();
 }
 
 const runs = (win: Page) => win.evaluate(() => window.oxy.invoke('workflows:runs', {})) as Promise<WorkflowRun[]>;
@@ -54,8 +62,7 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     await expect(panel.getByTestId('wf-beta-badge')).toBeVisible();
     await expect(panel.getByTestId('wf-beta-notice')).toBeVisible();
     // The library sidebar starts collapsed when the panel is narrow (small screens).
-    const toggle = panel.getByTestId('wf-sidebar-toggle');
-    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await showLibrary(panel);
     await panel.locator('[data-testid="wf-library-item"][data-workflow-id="spec-only"]').click();
     const editor = panel.getByTestId('wf-editor');
     await expect(editor).toHaveAttribute('data-workflow-id', 'spec-only');
@@ -171,8 +178,7 @@ test('Workflows (beta): Review & fix is stopped and retried, loops review ⇄ fi
     await win.getByTestId('group-add').first().click();
     await win.getByTestId('add-tool-workflows').click();
     const panel = win.getByTestId('wf-panel');
-    const toggle = panel.getByTestId('wf-sidebar-toggle');
-    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await showLibrary(panel);
     // The library's Run button opens the run dialog directly.
     const item = panel.locator('[data-testid="wf-library-item"][data-workflow-id="review-fix"]');
     await item.hover();
@@ -230,8 +236,7 @@ test('Workflows (beta): an edited built-in is saved as a copy; a new workflow is
     await win.getByTestId('group-add').first().click();
     await win.getByTestId('add-tool-workflows').click();
     const panel = win.getByTestId('wf-panel');
-    const toggle = panel.getByTestId('wf-sidebar-toggle');
-    if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+    await showLibrary(panel);
     // Editing a built-in and saving it creates your copy; the built-in stays as it was.
     await panel.locator('[data-testid="wf-library-item"][data-workflow-id="bugfix"]').click();
     const bugfix = panel.getByTestId('wf-editor');

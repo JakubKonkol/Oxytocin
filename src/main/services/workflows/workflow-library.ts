@@ -26,17 +26,24 @@ export interface LibraryProblem {
 
 const FILE_SUFFIX = '.workflow.json';
 
-const slug = (s: string): string =>
-  s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'workflow';
+/** Names Windows reserves for devices, with any extension (`con.workflow.json` cannot be created). */
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+const slug = (s: string): string => {
+  const id =
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'workflow';
+  return RESERVED.test(id) ? `${id}-workflow` : id;
+};
 
 export class WorkflowLibrary implements Disposable {
   private user = new Map<string, Workflow>();
   private problems: LibraryProblem[] = [];
   private watcher: FSWatcher | undefined;
+  private disposed = false;
   private reloadTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly changeEmitter = new Emitter<void>();
   readonly onDidChange = this.changeEmitter.event;
@@ -77,9 +84,16 @@ export class WorkflowLibrary implements Disposable {
   private startWatching(): void {
     void mkdir(this.workflowsDir, { recursive: true })
       .then(() => {
+        if (this.disposed) return;
         try {
-          this.watcher = watch(this.workflowsDir, () => this.scheduleReload());
-          this.watcher.on('error', () => undefined);
+          const watcher = watch(this.workflowsDir, () => this.scheduleReload());
+          this.watcher = watcher;
+          // The folder was removed or moved: watch it again once it exists (mkdir above recreates it).
+          watcher.on('error', () => {
+            watcher.close();
+            if (this.watcher === watcher) this.watcher = undefined;
+            if (!this.disposed) setTimeout(() => this.disposed || this.startWatching(), 2000);
+          });
         } catch (e) {
           this.logger.warn('Watching the workflow library failed', e);
         }
@@ -131,6 +145,8 @@ export class WorkflowLibrary implements Disposable {
       );
     if (BUILTIN_WORKFLOWS.some((w) => w.id === parsed.data.id))
       throw new OxyError('INVALID', 'Built-in workflows are read-only: duplicate it to edit a copy.');
+    if (RESERVED.test(parsed.data.id))
+      throw new OxyError('INVALID', `"${parsed.data.id}" cannot be a file name on Windows: choose another id.`);
     const previous = this.user.get(parsed.data.id);
     const wf: Workflow = {
       ...parsed.data,
@@ -200,7 +216,8 @@ export class WorkflowLibrary implements Disposable {
     }
     const parsed = WorkflowSchema.safeParse(json);
     if (!parsed.success) throw new OxyError('INVALID', 'The file is not an Oxytocin workflow.');
-    const id = WORKFLOW_ID_PATTERN.test(parsed.data.id) ? parsed.data.id : 'imported';
+    const given = WORKFLOW_ID_PATTERN.test(parsed.data.id) ? parsed.data.id : 'imported';
+    const id = RESERVED.test(given) ? `${given}-workflow` : given;
     const wf: Workflow = {
       ...parsed.data,
       id: this.user.has(id) || BUILTIN_WORKFLOWS.some((w) => w.id === id) ? this.freshId(parsed.data.name) : id,
@@ -218,6 +235,7 @@ export class WorkflowLibrary implements Disposable {
   }
 
   dispose(): void {
+    this.disposed = true;
     clearTimeout(this.reloadTimer);
     this.watcher?.close();
     this.changeEmitter.dispose();

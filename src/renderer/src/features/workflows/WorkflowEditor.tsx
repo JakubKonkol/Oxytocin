@@ -36,7 +36,7 @@ export async function saveWorkflow(projectId: string, id: string): Promise<Workf
       return saved;
     }
     const saved = await ipc.invoke('workflows:save', { workflow: wf });
-    store.markSaved(saved);
+    store.markSaved(saved, undefined, wf);
     return saved;
   } catch (e) {
     notify('error', 'The workflow could not be saved', { description: errorText(e) });
@@ -139,6 +139,7 @@ export function WorkflowEditor({
   const problems = checked && checked.wf === wf ? checked.problems : local;
   const [search, setSearch] = useState<[number, number] | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
   const selection = useRef<string[]>([]);
 
   const edit = useCallback(
@@ -174,7 +175,11 @@ export function WorkflowEditor({
     }),
     [edit, onRun, projectId, workflowId],
   );
-  useEffect(() => () => setFocusedCanvas(null), []);
+  // The focused canvas's commands stay current (they close over the workflow); only this canvas's are cleared.
+  useEffect(() => {
+    if (keyboard) setFocusedCanvas(commands);
+    return () => setFocusedCanvas(null, commands);
+  }, [commands, keyboard]);
 
   if (!wf) return null;
   const errors = problems.filter((p) => p.severity === 'error');
@@ -296,9 +301,14 @@ export function WorkflowEditor({
         className="relative min-h-0 flex-1 outline-none"
         data-keycontext="workflow"
         tabIndex={0}
-        onFocus={() => setFocusedCanvas(commands)}
+        onFocus={() => {
+          setFocusedCanvas(commands);
+          setKeyboard(true);
+        }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setFocusedCanvas(null);
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          setFocusedCanvas(null, commands);
+          setKeyboard(false);
         }}
       >
         <WorkflowCanvas
@@ -307,6 +317,7 @@ export function WorkflowEditor({
           catalog={catalog}
           problems={problems}
           readOnly={false}
+          keyboard={keyboard}
           onEdit={edit}
           onConnectError={(reason) => notify('warning', reason, { id: 'wf-connect' })}
           onSelectionChange={(ids) => {

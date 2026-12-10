@@ -322,6 +322,8 @@ export const ExecutionAgentSchema = z.looseObject({
   progress: z.string().optional(),
   /** A pending message to type when the agent is idle (revision, answer, reminder). */
   pending: z.string().optional(),
+  /** The pending message being typed now (a message queued meanwhile stays pending). */
+  sending: z.string().optional(),
   startedAt: z.number().optional(),
   stuckReported: z.boolean().optional(),
   fallbackChecked: z.boolean().optional(),
@@ -445,6 +447,10 @@ export const WorkflowRunSchema = z.looseObject({
   error: z.string().optional(),
   /** Whether the run's files in `.oxy/workflows/runs/<id>` were removed. */
   filesRemoved: z.boolean().optional(),
+  /** What retried executions cost (their sessions, so a resumed session is not counted twice). */
+  retiredUsage: z
+    .array(z.object({ costUsd: z.number(), tokens: z.number(), sessions: z.array(z.string()) }))
+    .optional(),
   /** Attempts of executions that were retried (by key). */
   retried: z.record(z.string(), z.number()).optional(),
   /** CLI sessions to resume when a retried execution starts again (by key). */

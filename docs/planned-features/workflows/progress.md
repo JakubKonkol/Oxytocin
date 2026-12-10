@@ -88,6 +88,35 @@ where they are cheap. Ensemble stays (Stage 06 — removal — is **not** part o
 - 2026-12-09 — Ctrl+Shift+J also jumps to a workflow run that waits for the user. Full E2E suite in this container:
   149/151 passed; the 2 failures (`plugins.spec.ts`: plugin view handshake, slots) fail the same way on `952f84a`
   before any Workflows code, so they are environmental here and unrelated.
+- 2026-12-10 — Pre-release review by five read-only reviewer agents (engine, main service + MCP, renderer, git + IPC,
+  tests + release). Fixed, each with a test:
+  - Engine: a message queued while another was typed was dropped (`sending`); a retried or skipped revision left its
+    approval waiting with no need; a retry reset the run's cost (`retiredUsage`, a resumed session is not counted
+    twice); `onLimit: fail` kept scheduling after failing the run; a late tick paused a finished run; *Resume* after a
+    limit pause re-paused at once; the "not ready after 90 s" need now clears when the agent gets its message; no
+    final check when the checking node depends on a writer of its own iteration (it could never run, and the run
+    ended as done with the loop unfinished).
+  - Service: an agent whose terminal started after Stop/Delete kept running (`stillStarting`); `oxy_workflow_ask` was
+    cut at the 60 s default tool timeout (now 560 s; submit 180 s); waiting questions are released when a run stops;
+    deliveries to one terminal are queued, never dropped; *Save to file* checks every folder after links, refuses
+    `.git`/`.oxy` and links at the file, creates names exclusively (`-2`, `-3`) and splits extensions correctly on
+    Windows; retry/skip of a run whose files were cleaned up restores its folder and inputs; small map leaks
+    (`lastProgress`, publish timers, run-store `writing`); history keeps the newest 50 finished runs per project;
+    library: Windows device names (`con`, `nul`…) never become file names, the watcher restarts after an error and
+    is not created after dispose.
+  - Git: a too-large diff is reported as truncated (was an empty patch), a failing diff throws, the cap cuts at a
+    UTF-8 boundary; `--no-ext-diff --no-textconv`; `add -A` retried when a file vanishes mid-scan; refs from agents
+    never read as options; the commit check covers files outside a project subfolder; `GIT_DIR`, `GIT_WORK_TREE`,
+    `GIT_INDEX_FILE`… are dropped from git's environment (all git calls).
+  - Renderer: Delete/Backspace removed selected nodes while focus was elsewhere (xyflow listens on the document; now
+    only while the canvas has focus); deleting a loop's checking node cleared nothing (now `removeNodes`); every node
+    card re-rendered every second in run mode (memoized context, own clock for the elapsed time); edits typed during
+    a save were lost; a run list loaded before newer events overwrote them; undo merged typing into the previous
+    non-typing step; the approval dialog reopened by itself; the sidebar width is measured before the first paint
+    (`data-measured`, used by the E2E). The run dialog lists custom commands and extra arguments.
+  - Known, not fixed (documented): snapshot trees are not pinned by refs, so `git gc` can remove them after two weeks
+    and old runs' diffs fail; run JSON is serialized whole on each save (debounced) and sent whole to the renderer;
+    accessibility of the library list and drawer tabs; raw pixel sizes in `workflows.css`/node cards.
 - Open (beyond this beta): custom nodes and *Save as custom node* (Stage 04), Command and Route nodes, worktree runs
   and the run queue, *Run from here*, resuming interrupted runs with `--resume` (they are marked interrupted and can be
   retried), groups/loop wrapping and notes editing from the canvas (Ctrl+G / Ctrl+L), copy/paste, auto-layout, the

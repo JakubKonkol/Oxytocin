@@ -33,6 +33,9 @@ class Harness {
   scratchpad = '# Notes\n\nSome scratchpad text.\n';
   service!: WorkflowService;
   handler: Handler = () => Promise.resolve();
+  /** While set, starting a terminal waits for it (a slow shell start). */
+  createGate: Promise<void> | undefined;
+  creating = 0;
   private n = 0;
 
   constructor(
@@ -48,7 +51,9 @@ class Harness {
       settings: () => ({}) as ReturnType<WorkflowServiceDeps['settings']>,
       projects: { get: (id) => (id === 'p' ? { id: 'p', name: 'P', rootPath: this.root } : undefined) },
       terminals: {
-        create: (req) => {
+        create: async (req) => {
+          this.creating++;
+          if (this.createGate) await this.createGate;
           const id = `t${++this.n}`;
           const info = { id, state: 'running', projectId: req.projectId } as unknown as TerminalInfo;
           this.terminals.set(id, info);
@@ -59,7 +64,7 @@ class Harness {
             this.service.describe(token);
             this.setAgent(id, 'idle');
           }, 10);
-          return Promise.resolve(info);
+          return info;
         },
         get: (id) => this.terminals.get(id),
         kill: (id) => {
@@ -319,5 +324,46 @@ describe('WorkflowService', () => {
     h.service = second;
     await second.ready;
     expect(second.get(run.id)?.status).toBe('interrupted');
+  });
+
+  it('a run stopped while its agents start leaves no agent running; a waiting question is released', async () => {
+    let release = () => {};
+    h.createGate = new Promise((r) => (release = r));
+    const run = await h.service.start({
+      projectId: 'p',
+      workflow: builtinWorkflow('research'),
+      inputs: { question: 'Q?' },
+    });
+    for (let i = 0; i < 200 && h.creating < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(h.creating).toBe(3);
+    expect((await h.service.command(run.id, { type: 'stop' })).error).toBeUndefined();
+    release();
+    for (let i = 0; i < 200 && h.terminals.size < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 200 && [...h.terminals.values()].some((t) => t.state === 'running'); i++)
+      await new Promise((r) => setTimeout(r, 10));
+    expect([...h.terminals.values()].map((t) => t.state)).toEqual(['exited', 'exited', 'exited']);
+    for (const token of h.tokenOf.values()) expect(h.service.describe(token)).toBeNull();
+    expect(h.service.get(run.id)?.status).toBe('stopped');
+
+    // An agent waiting for an answer is released when its run stops.
+    h.createGate = undefined;
+    let asked: Promise<unknown> | undefined;
+    h.handler = ({ token }) => {
+      asked = h.service.callTool(
+        'oxy_workflow_ask',
+        { question: 'Which?', wait_seconds: 300 },
+        { token, signal: new AbortController().signal },
+      );
+      return new Promise(() => undefined);
+    };
+    const second = await h.service.start({
+      projectId: 'p',
+      workflow: builtinWorkflow('research'),
+      inputs: { question: 'Q?' },
+    });
+    await h.waitFor(second.id, (x) => x.needs.some((n) => n.kind === 'question'), 'a question');
+    await h.service.command(second.id, { type: 'stop' });
+    const answer = (await asked) as { content: { text?: string }[] };
+    expect(textOf(answer as Parameters<typeof textOf>[0])).toContain('No answer');
   });
 });

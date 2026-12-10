@@ -66,6 +66,8 @@ export const WORKFLOW_TOOLS: McpToolDefinition[] = [
       },
       required: ['summary'],
     },
+    // A writer's submit captures the working tree (a snapshot of a large repository can take a while).
+    timeoutMs: 180_000,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
@@ -93,6 +95,8 @@ export const WORKFLOW_TOOLS: McpToolDefinition[] = [
       },
       required: ['question'],
     },
+    // The call waits for the user up to 540 s (the default tool timeout would cut it at 60 s).
+    timeoutMs: 560_000,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
 ];

@@ -63,7 +63,9 @@ export interface CanvasCommands {
 }
 
 let focusedCanvas: CanvasCommands | null = null;
-export function setFocusedCanvas(c: CanvasCommands | null): void {
+/** The focused canvas's commands; `null` with `previous` clears only if that canvas still has them. */
+export function setFocusedCanvas(c: CanvasCommands | null, previous?: CanvasCommands): void {
+  if (c === null && previous && focusedCanvas !== previous) return;
   focusedCanvas = c;
 }
 

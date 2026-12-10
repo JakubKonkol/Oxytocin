@@ -41,11 +41,18 @@ interface WorkflowsStore {
   edit: (workflowId: string, update: (wf: Workflow) => Workflow, coalesce?: boolean) => void;
   undo: (workflowId: string) => void;
   redo: (workflowId: string) => void;
-  markSaved: (workflow: Workflow, previousId?: string) => void;
+  /**
+   * After a save: `workflow` is what the library stored. `sent` is the version that was saved; edits made while
+   * the save was in flight stay (the draft is then still dirty).
+   */
+  markSaved: (workflow: Workflow, previousId?: string, sent?: Workflow) => void;
   discard: (workflowId: string) => void;
 }
 
 let lastEdit: { id: string; at: number } | null = null;
+/** Runs deleted in this window (a list loaded before the deletion must not bring them back). */
+const removedRuns = new Set<string>();
+let libraryLoads = 0;
 
 export const useWorkflowsStore = create<WorkflowsStore>((set, get) => ({
   library: [],
@@ -58,17 +65,30 @@ export const useWorkflowsStore = create<WorkflowsStore>((set, get) => ({
   drawer: {},
   drafts: {},
   async loadLibrary() {
+    const load = ++libraryLoads;
     const { entries, problems } = await ipc.invoke('workflows:library', {});
+    // Only the latest load counts (a slower earlier one would show an older library).
+    if (load !== libraryLoads) return;
     set({ library: entries, problems, libraryLoaded: true });
   },
   async loadRuns() {
     const list = await ipc.invoke('workflows:runs', {});
-    set({ runs: Object.fromEntries(list.map((r) => [r.id, r])), runsLoaded: true });
+    // Events that arrived while the list loaded are newer than it: they win.
+    const current = get().runs;
+    const runs: Record<string, WorkflowRun> = {};
+    for (const r of list) {
+      if (removedRuns.has(r.id)) continue;
+      const c = current[r.id];
+      runs[r.id] = c && c.seq >= r.seq ? c : r;
+    }
+    for (const [id, c] of Object.entries(current)) runs[id] ??= c;
+    set({ runs, runsLoaded: true });
   },
   upsertRun(run) {
     set({ runs: { ...get().runs, [run.id]: run } });
   },
   removeRun(runId) {
+    removedRuns.add(runId);
     const { [runId]: _gone, ...runs } = get().runs;
     const openRun = Object.fromEntries(Object.entries(get().openRun).map(([p, r]) => [p, r === runId ? null : r]));
     set({ runs, openRun });
@@ -95,7 +115,8 @@ export const useWorkflowsStore = create<WorkflowsStore>((set, get) => ({
     if (next === draft.current) return;
     const now = Date.now();
     const merge = coalesce && lastEdit?.id === workflowId && now - lastEdit.at < 800 && draft.past.length > 0;
-    lastEdit = { id: workflowId, at: now };
+    // Only typing continues a step: a drag or an added node is a step of its own, even right before typing.
+    lastEdit = coalesce ? { id: workflowId, at: now } : null;
     set({
       drafts: {
         ...drafts,
@@ -130,19 +151,22 @@ export const useWorkflowsStore = create<WorkflowsStore>((set, get) => ({
       },
     });
   },
-  markSaved(workflow, previousId) {
+  markSaved(workflow, previousId, sent) {
     const drafts = { ...get().drafts };
     if (previousId && previousId !== workflow.id) delete drafts[previousId];
     const d = drafts[workflow.id];
+    const editedMeanwhile = !!d && !!sent && d.current !== sent;
     drafts[workflow.id] = d
-      ? { ...d, saved: workflow, current: workflow }
+      ? { ...d, saved: workflow, current: editedMeanwhile ? d.current : workflow }
       : { saved: workflow, current: workflow, past: [], future: [] };
+    lastEdit = null;
     const library = get().library.some((e) => e.workflow.id === workflow.id)
       ? get().library.map((e) => (e.workflow.id === workflow.id ? { ...e, workflow } : e))
       : [...get().library, { workflow, builtin: false }];
     set({ drafts, library });
   },
   discard(workflowId) {
+    lastEdit = null;
     const { [workflowId]: _gone, ...drafts } = get().drafts;
     set({ drafts });
   },

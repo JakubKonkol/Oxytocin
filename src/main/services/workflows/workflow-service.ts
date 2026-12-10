@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { chmod, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, relative, resolve } from 'node:path';
 import type { AgentInfoWithTerminal } from '@shared/domain/agent';
 import type { AgentLive, EnsembleAgent, EnsembleCli } from '@shared/domain/ensemble';
 import type { McpToolResult } from '@shared/domain/mcp';
@@ -50,6 +50,7 @@ import {
   readNodeFile,
   removeRunDir,
   runRelDir,
+  safeDir,
   sweepOrphans,
   writeNodeFile,
   writeRunPointer,
@@ -132,7 +133,8 @@ interface LiveAgent {
   lastOutputAt: number;
   lastWorkingAt: number;
   reported?: AgentLive;
-  delivering: boolean;
+  /** The last message typed into the terminal (the next one waits for it). */
+  delivery: Promise<void>;
   secretFiles: string[];
   mcpSeenAt?: number;
   cliSessionId?: string;
@@ -150,6 +152,8 @@ const MCP_WAIT_MS = 20_000;
 const PROGRESS_INTERVAL_MS = 3000;
 const MAX_INLINE = 300;
 const MAX_PATCH_BYTES = 2_000_000;
+/** Finished runs kept in the history per project. */
+const MAX_FINISHED_RUNS = 50;
 
 export interface StartRunRequest {
   projectId: string;
@@ -170,7 +174,7 @@ export class WorkflowService implements Disposable {
   private readonly tokens = new Map<string, LiveAgent>();
   private readonly pre = new Map<string, PreSnapshot>();
   private readonly submitting = new Set<string>();
-  private readonly waiters = new Map<string, (answer: string | null) => void>();
+  private readonly waiters = new Map<string, { runId: string; resolve: (answer: string | null) => void }>();
   private readonly lastProgress = new Map<string, number>();
   private readonly owned = new Set<string>();
   private readonly disposables = new DisposableStore();
@@ -217,7 +221,19 @@ export class WorkflowService implements Disposable {
   // ── runs ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   private async load(): Promise<void> {
-    for (const run of await this.store.loadAll()) {
+    const all = (await this.store.loadAll()).sort((a, b) => b.createdAt - a.createdAt);
+    const kept = new Map<string, number>();
+    for (const run of all) {
+      // The history keeps the newest finished runs of each project (older ones are deleted; their project
+      // files are swept when the project opens).
+      if (!isActiveRunStatus(run.status)) {
+        const n = (kept.get(run.projectId) ?? 0) + 1;
+        kept.set(run.projectId, n);
+        if (n > MAX_FINISHED_RUNS) {
+          await this.store.remove(run.id).catch(() => undefined);
+          continue;
+        }
+      }
       this.runs.set(run.id, run);
       if (isActiveRunStatus(run.status) && run.status !== 'queued') this.dispatch(run.id, { type: 'interrupted' });
     }
@@ -335,14 +351,22 @@ export class WorkflowService implements Disposable {
   }
 
   /** User commands: pause, resume, stop, retry, skip, remind, continue past a limit. */
-  command(
+  async command(
     runId: string,
     c:
       | { type: 'pause' | 'resume' | 'stop' | 'continue-limit' }
       | { type: 'retry'; key?: string | undefined }
       | { type: 'skip' | 'remind'; key: string },
-  ): { error?: string } {
-    this.require(runId);
+  ): Promise<{ error?: string }> {
+    const run = this.require(runId);
+    // A run whose files were cleaned up (keepFiles) gets its folder and inputs back before nodes start again.
+    if ((c.type === 'retry' || c.type === 'skip') && run.filesRemoved) {
+      const restored = await this.restoreRunFiles(run).then(
+        () => null,
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      if (restored) return { error: `The run's files could not be restored: ${restored}` };
+    }
     if (c.type === 'retry' && c.key === undefined) {
       const r = this.require(runId);
       if (r.status === 'interrupted' || r.status === 'failed') {
@@ -353,6 +377,21 @@ export class WorkflowService implements Disposable {
     const event: EngineEvent = c.type === 'retry' ? { type: 'retry', ...(c.key ? { key: c.key } : {}) } : c;
     const result = this.dispatch(runId, event);
     return result.error ? { error: result.error } : {};
+  }
+
+  private async restoreRunFiles(run: WorkflowRun): Promise<void> {
+    const root = this.rootOf(run);
+    await this.writeRunFiles(root, run);
+    const latest = this.runs.get(run.id);
+    if (latest?.filesRemoved) this.put({ ...latest, filesRemoved: false });
+  }
+
+  private async writeRunFiles(root: string, run: WorkflowRun): Promise<void> {
+    await writeRunPointer(root, run.id, { workflow: run.workflow.name, startedAt: run.startedAt ?? this.now() });
+    const dir = await ensureRunDir(root, run.id);
+    await mkdir(join(dir, 'inputs'), { recursive: true });
+    for (const [nodeId, text] of Object.entries(run.inputs))
+      await writeFile(join(dir, 'inputs', `${nodeId.replace(/^@/, '')}.md`), text).catch(() => undefined);
   }
 
   approve(
@@ -387,7 +426,10 @@ export class WorkflowService implements Disposable {
     const project = this.deps.projects.get(r.projectId);
     if (project) await removeRunDir(project.rootPath, runId).catch(() => undefined);
     this.runs.delete(runId);
-    for (const k of [...this.pre.keys()]) if (k.startsWith(`${runId}/`)) this.pre.delete(k);
+    this.forgetRunState(runId);
+    const timer = this.publishTimers.get(runId);
+    if (timer) clearTimeout(timer);
+    this.publishTimers.delete(runId);
     await this.store.remove(runId);
     this.removeEmitter.fire({ runId, projectId: r.projectId });
   }
@@ -439,7 +481,7 @@ export class WorkflowService implements Disposable {
         const waiter = this.waiters.get(effect.questionId);
         if (waiter) {
           this.waiters.delete(effect.questionId);
-          waiter(effect.answer || null);
+          waiter.resolve(effect.answer || null);
         }
         return;
       }
@@ -500,11 +542,7 @@ export class WorkflowService implements Disposable {
         });
         baseline = { tree: snap.tree, dirtyFiles: dirty.map((f) => f.path) };
       }
-      await writeRunPointer(cwd, runId, { workflow: run.workflow.name, startedAt: run.startedAt ?? this.now() });
-      const dir = await ensureRunDir(cwd, runId);
-      await mkdir(join(dir, 'inputs'), { recursive: true });
-      for (const [nodeId, text] of Object.entries(run.inputs))
-        await writeFile(join(dir, 'inputs', `${nodeId.replace(/^@/, '')}.md`), text).catch(() => undefined);
+      await this.writeRunFiles(cwd, run);
       this.dispatch(runId, {
         type: 'workspace-ready',
         workspace: {
@@ -560,9 +598,14 @@ export class WorkflowService implements Disposable {
     };
   }
 
+  private forgetRunState(runId: string): void {
+    for (const k of [...this.pre.keys()]) if (k.startsWith(`${runId}/`)) this.pre.delete(k);
+    for (const k of [...this.lastProgress.keys()]) if (k.startsWith(`${runId}/`)) this.lastProgress.delete(k);
+  }
+
   private async finish(runId: string, outcome: 'success' | 'failure' | 'stopped'): Promise<void> {
     await this.store.removeSecrets(runId);
-    for (const k of [...this.pre.keys()]) if (k.startsWith(`${runId}/`)) this.pre.delete(k);
+    this.forgetRunState(runId);
     const run = this.runs.get(runId);
     if (!run) return;
     const keep = run.workflow.settings.keepFiles;
@@ -607,6 +650,7 @@ export class WorkflowService implements Disposable {
       const writes = writesOf(def, node.widgets);
       if (writes && run.workspace?.isRepo) {
         const snap = await this.snapshot(run);
+        if (!this.stillStarting(runId, key, x)) return;
         this.pre.set(`${runId}/${key}`, { tree: snap.tree, head: snap.head });
       }
       await ensureNodeDir(root, runId, key);
@@ -703,6 +747,12 @@ export class WorkflowService implements Disposable {
         },
       );
       this.owned.add(info.id);
+      // The run was stopped or deleted (or the node skipped) while the terminal started: nothing may keep running.
+      if (!this.stillStarting(runId, key, x)) {
+        await this.deps.terminals.kill(info.id).catch(() => undefined);
+        for (const f of launch.files) if (f.secret) await rm(f.path, { force: true }).catch(() => undefined);
+        return;
+      }
       const live: LiveAgent = {
         runId,
         key,
@@ -713,7 +763,7 @@ export class WorkflowService implements Disposable {
         seenAgent: false,
         lastOutputAt: 0,
         lastWorkingAt: 0,
-        delivering: false,
+        delivery: Promise.resolve(),
         secretFiles: launch.files.filter((f) => f.secret).map((f) => f.path),
         ...(launch.cliSessionId ? { cliSessionId: launch.cliSessionId } : {}),
       };
@@ -728,6 +778,14 @@ export class WorkflowService implements Disposable {
     } catch (e) {
       this.dispatch(runId, { type: 'node-start-failed', key, error: e instanceof Error ? e.message : String(e) });
     }
+  }
+
+  /** Whether the node's execution still waits for the agent this call is starting. */
+  private stillStarting(runId: string, key: string, started: NodeExecution): boolean {
+    const now = this.exec(runId, key)?.x;
+    return (
+      !!now && now.status === 'starting' && now.attempts === started.attempts && now.startedAt === started.startedAt
+    );
   }
 
   private async claudePermissionMode(): Promise<string | undefined> {
@@ -874,13 +932,12 @@ export class WorkflowService implements Disposable {
     if (close && run)
       for (const x of Object.values(run.executions))
         for (const t of x.agent?.usedTerminals ?? []) await this.deps.terminals.close(t).catch(() => undefined);
-    for (const n of run?.needs ?? []) {
-      const waiter = this.waiters.get(n.id);
-      if (waiter) {
-        this.waiters.delete(n.id);
-        waiter(null);
+    // A finished run has no needs left: an agent waiting for an answer is released by the run, not by its needs.
+    for (const [id, waiter] of [...this.waiters])
+      if (waiter.runId === runId) {
+        this.waiters.delete(id);
+        waiter.resolve(null);
       }
-    }
   }
 
   private effectiveState(a: LiveAgent): AgentLive {
@@ -924,57 +981,68 @@ export class WorkflowService implements Disposable {
       this.dispatch(runId, { type: 'delivery-failed', key, error: 'The agent is not running.' });
       return;
     }
-    if (a.delivering) return;
-    a.delivering = true;
-    try {
-      if (a.mcpSeenAt === undefined) await this.waitForMcp(a);
-      if (!this.live.has(a.terminalId)) {
-        this.dispatch(runId, { type: 'delivery-failed', key, error: 'The agent is not running.' });
-        return;
-      }
-      const screen = await this.deps.pty.text(a.terminalId).catch(() => '');
-      if (BLOCKING_PROMPT.test(screen.split('\n').slice(-25).join('\n'))) {
-        this.dispatch(runId, {
-          type: 'delivery-failed',
-          key,
-          error: 'a question is open in its terminal (trust, login, yes/no): answer it there, then retry',
-        });
-        return;
-      }
-      const found = this.exec(runId, key);
-      if (!found) return;
-      const parts: string[] = [];
-      if (assignment) {
-        const path = `${nodeRelDir(runId, key)}/assignment.md`;
-        if (!readsPromptFile(a.cli))
-          parts.push(`[Workflow] First read your instructions in ${nodeRelDir(runId, key)}/instructions.md.`);
-        parts.push(
-          assignmentMessage({
-            nodeTitle: this.nodeTitle(found.run, found.x.nodeId),
-            iteration: found.x.iteration,
-            assignmentPath: path,
-          }),
-        );
-      }
-      if (extra) parts.push(extra);
-      const text = parts.join(' ');
-      const result = await deliver(text, {
-        precise: CLI_INFO[a.cli].states === 'registry',
-        state: () => (this.live.has(a.terminalId) ? this.effectiveState(a) : 'exited'),
-        lastOutputAt: () => a.lastOutputAt,
-        lastWorkingAt: () => a.lastWorkingAt,
-        paste: async (t) => {
-          await this.deps.pty.paste(a.terminalId, this.deps.platform === 'win32' ? oneLine(t) : t, true);
-        },
-        enter: async () => {
-          await this.deps.pty.write(a.terminalId, '\r');
-        },
+    // One message at a time per terminal: a second one waits for the first (never dropped).
+    const run = a.delivery
+      .then(() => this.deliverTo(a, runId, key, extra, assignment))
+      .catch((e: unknown) => {
+        this.dispatch(runId, { type: 'delivery-failed', key, error: e instanceof Error ? e.message : String(e) });
       });
-      if (result.ok) this.dispatch(runId, { type: 'delivered', key });
-      else this.dispatch(runId, { type: 'delivery-failed', key, error: result.error });
-    } finally {
-      a.delivering = false;
+    a.delivery = run.catch(() => undefined);
+    return run;
+  }
+
+  private async deliverTo(
+    a: LiveAgent,
+    runId: string,
+    key: string,
+    extra: string | undefined,
+    assignment: boolean,
+  ): Promise<void> {
+    if (a.mcpSeenAt === undefined) await this.waitForMcp(a);
+    if (!this.live.has(a.terminalId)) {
+      this.dispatch(runId, { type: 'delivery-failed', key, error: 'The agent is not running.' });
+      return;
     }
+    const screen = await this.deps.pty.text(a.terminalId).catch(() => '');
+    if (BLOCKING_PROMPT.test(screen.split('\n').slice(-25).join('\n'))) {
+      this.dispatch(runId, {
+        type: 'delivery-failed',
+        key,
+        error: 'a question is open in its terminal (trust, login, yes/no): answer it there, then retry',
+      });
+      return;
+    }
+    const found = this.exec(runId, key);
+    if (!found) return;
+    const parts: string[] = [];
+    if (assignment) {
+      const path = `${nodeRelDir(runId, key)}/assignment.md`;
+      if (!readsPromptFile(a.cli))
+        parts.push(`[Workflow] First read your instructions in ${nodeRelDir(runId, key)}/instructions.md.`);
+      parts.push(
+        assignmentMessage({
+          nodeTitle: this.nodeTitle(found.run, found.x.nodeId),
+          iteration: found.x.iteration,
+          assignmentPath: path,
+        }),
+      );
+    }
+    if (extra) parts.push(extra);
+    const text = parts.join(' ');
+    const result = await deliver(text, {
+      precise: CLI_INFO[a.cli].states === 'registry',
+      state: () => (this.live.has(a.terminalId) ? this.effectiveState(a) : 'exited'),
+      lastOutputAt: () => a.lastOutputAt,
+      lastWorkingAt: () => a.lastWorkingAt,
+      paste: async (t) => {
+        await this.deps.pty.paste(a.terminalId, this.deps.platform === 'win32' ? oneLine(t) : t, true);
+      },
+      enter: async () => {
+        await this.deps.pty.write(a.terminalId, '\r');
+      },
+    });
+    if (result.ok) this.dispatch(runId, { type: 'delivered', key });
+    else this.dispatch(runId, { type: 'delivery-failed', key, error: result.error });
   }
 
   private async waitForMcp(a: LiveAgent): Promise<void> {
@@ -1363,23 +1431,17 @@ export class WorkflowService implements Disposable {
           if (result.error) return { error: result.error };
           if (waitMs <= 0) return { questionId };
           const answer = await new Promise<string | null>((done) => {
-            const timer = setTimeout(() => {
-              this.waiters.delete(questionId);
-              done(null);
-            }, waitMs);
             const finish = (value: string | null) => {
               clearTimeout(timer);
+              signal.removeEventListener('abort', onAbort);
+              this.waiters.delete(questionId);
               done(value);
             };
-            this.waiters.set(questionId, finish);
-            signal.addEventListener(
-              'abort',
-              () => {
-                this.waiters.delete(questionId);
-                finish(null);
-              },
-              { once: true },
-            );
+            const onAbort = () => finish(null);
+            const timer = setTimeout(onAbort, waitMs);
+            this.waiters.set(questionId, { runId, resolve: finish });
+            signal.addEventListener('abort', onAbort, { once: true });
+            if (signal.aborted) onAbort();
           });
           return answer === null ? { questionId } : { questionId, answer };
         },
@@ -1501,7 +1563,11 @@ const slugOf = (s: string): string =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 50) || 'document';
 
-/** Writes a document into the project (`Save to file`); the path must stay inside the project. */
+/**
+ * Writes a document into the project (`Save to file`). The path must stay inside the project: every folder on the
+ * way is checked after links are followed, Git's and Oxytocin's own folders are refused, and the file itself is
+ * never a link. Without `overwrite`, an existing file gets a `-2`, `-3`… name (created exclusively, no race).
+ */
 export async function saveDocument(
   root: string,
   o: { template: string; content: string; workflow: string; overwrite: boolean; now: number },
@@ -1514,27 +1580,35 @@ export async function saveDocument(
     .replace(/\{\{\s*slug\s*\}\}/g, slugOf(title))
     .replace(/\\/g, '/')
     .trim();
-  if (!rel || isAbsolute(rel) || rel.split('/').some((s) => s === '..'))
+  const segments = rel.split('/').filter((s) => s !== '' && s !== '.');
+  if (!rel || isAbsolute(rel) || /^[a-z]:/i.test(rel) || segments.length === 0 || segments.includes('..'))
     throw new Error(`"${rel}" is not a path inside the project.`);
+  if (segments.some((s) => s.toLowerCase() === '.git' || s.toLowerCase() === '.oxy'))
+    throw new Error(`"${rel}" is inside Git's or Oxytocin's own folder.`);
   const realRoot = await realpath(root);
-  let target = resolve(realRoot, rel);
-  if (!insideRoot(realRoot, target)) throw new Error(`"${rel}" is outside the project.`);
-  await mkdir(dirname(target), { recursive: true });
-  const realDir = await realpath(dirname(target));
-  if (!insideRoot(realRoot, join(realDir, 'x'))) throw new Error(`"${rel}" leads outside the project.`);
-  if (!o.overwrite) {
-    const dot = target.lastIndexOf('.');
-    const [base, ext] = dot > target.lastIndexOf('/') ? [target.slice(0, dot), target.slice(dot)] : [target, ''];
-    for (
-      let i = 2;
-      await stat(target).then(
-        () => true,
-        () => false,
-      );
-      i++
-    )
-      target = `${base}-${i}${ext}`;
+  const name = segments.pop()!;
+  const dir = await safeDir(realRoot, segments).catch((e: unknown) => {
+    throw new Error(`"${rel}" leads outside the project (${e instanceof Error ? e.message : String(e)}).`);
+  });
+  const { name: base, ext } = parse(name);
+  const body = o.content.endsWith('\n') ? o.content : `${o.content}\n`;
+  for (let i = 1; ; i++) {
+    const target = join(dir, i === 1 ? name : `${base}-${i}${ext}`);
+    const existing = await lstat(target).catch(() => undefined);
+    if (existing?.isSymbolicLink() || (existing && !existing.isFile()))
+      throw new Error(`"${relative(realRoot, target)}" is not a regular file.`);
+    if (existing && o.overwrite) {
+      await writeFile(target, body);
+      return relative(realRoot, target).replace(/\\/g, '/');
+    }
+    if (existing) continue;
+    const created = await writeFile(target, body, { flag: 'wx' }).then(
+      () => true,
+      (e: unknown) => {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw e;
+      },
+    );
+    if (created) return relative(realRoot, target).replace(/\\/g, '/');
   }
-  await writeFile(target, o.content.endsWith('\n') ? o.content : `${o.content}\n`);
-  return relative(realRoot, target).replace(/\\/g, '/');
 }

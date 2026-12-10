@@ -19,7 +19,7 @@ const validSegment = (s: string): boolean =>
   !!s && s !== '.' && s !== '..' && !/[\\/:*?"<>|]/.test(s) && !s.includes(String.fromCharCode(0));
 
 /** Creates (or opens) nested folders under `root`, refusing links that lead outside it. */
-async function safeDir(root: string, segments: readonly string[], create = true): Promise<string> {
+export async function safeDir(root: string, segments: readonly string[], create = true): Promise<string> {
   let path = await realpath(root);
   for (const segment of segments) {
     if (!validSegment(segment)) throw new Error(`Invalid folder name: ${segment}`);

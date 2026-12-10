@@ -43,7 +43,7 @@ import type {
 import { canConnect, type PortType, typeColorVar } from '@shared/workflows/types';
 import { resolveAgent, type Problem } from '@shared/workflows/validate';
 import { cn } from '../../lib/cn';
-import { connect } from './editing';
+import { connect, removeLinks, removeNodes } from './editing';
 import { formatCost, latestExec, NODE_STATUS_LABELS, statusTone } from './run-model';
 
 /** The graph editor and the run view (`@xyflow/react`). The workflow is the source of truth; the canvas mirrors it. */
@@ -62,6 +62,8 @@ export interface CanvasApi {
   /** Double-click on the empty canvas (flow coordinates). */
   onPaneDoubleClick?: (pos: [number, number]) => void;
   onDropType?: (type: string, pos: [number, number]) => void;
+  /** Whether the canvas has the keyboard focus (Delete removes the selection only then). */
+  keyboard?: boolean;
   /** Buttons inside a node in run mode (approval, retry). */
   nodeActions?: (nodeId: string, exec: NodeExecution | undefined) => ReactNode;
 }
@@ -689,15 +691,15 @@ function CanvasInner(api: CanvasApi & { testId: string }) {
       const groupIds = new Set(ns.filter((n) => n.type === 'wfGroup').map((n) => n.data.groupId));
       const noteIds = new Set(ns.filter((n) => n.type === 'wfNote').map((n) => n.data.noteId));
       const edgeIds = new Set(es.map((e) => e.id));
-      api.onEdit?.((current) => ({
-        ...current,
-        nodes: current.nodes.filter((n) => !nodeIds.has(n.id)),
-        links: current.links.filter((l) => !edgeIds.has(l.id) && !nodeIds.has(l.from[0]) && !nodeIds.has(l.to[0])),
-        groups: current.groups
-          .filter((g) => !groupIds.has(g.id))
-          .map((g) => ({ ...g, nodes: g.nodes.filter((n) => !nodeIds.has(n)) })),
-        notes: current.notes.filter((n) => !noteIds.has(n.id)),
-      }));
+      api.onEdit?.((current) => {
+        // removeNodes also clears a loop's stop condition on a deleted node.
+        const next = removeLinks(removeNodes(current, [...nodeIds]), [...edgeIds]);
+        return {
+          ...next,
+          groups: next.groups.filter((g) => !groupIds.has(g.id)),
+          notes: next.notes.filter((n) => !noteIds.has(n.id)),
+        };
+      });
     },
     [api, readOnly],
   );
@@ -739,7 +741,8 @@ function CanvasInner(api: CanvasApi & { testId: string }) {
           const x = latestExec(api.run, n.id);
           if (x) api.onOpenExec?.(x.key);
         }}
-        deleteKeyCode={readOnly ? null : ['Delete', 'Backspace']}
+        // Delete keys act only while this canvas has the keyboard (xyflow listens on the whole document).
+        deleteKeyCode={readOnly || !api.keyboard ? null : ['Delete', 'Backspace']}
         nodesConnectable={!readOnly}
         elementsSelectable
         zoomOnDoubleClick={false}
@@ -756,10 +759,47 @@ function CanvasInner(api: CanvasApi & { testId: string }) {
 }
 
 export function WorkflowCanvas(props: CanvasApi & { testId: string }) {
+  // The node cards read the context: a new value only when a field changed, so cards re-render only then.
+  const { wf, catalog, run, problems, readOnly, keyboard, testId } = props;
+  const { onEdit, onConnectError, onOpenExec, onSelectionChange, onPaneDoubleClick, onDropType, nodeActions } = props;
+  const value = useMemo(
+    () => ({
+      wf,
+      catalog,
+      run,
+      problems,
+      readOnly,
+      keyboard,
+      testId,
+      onEdit,
+      onConnectError,
+      onOpenExec,
+      onSelectionChange,
+      onPaneDoubleClick,
+      onDropType,
+      nodeActions,
+    }),
+    [
+      wf,
+      catalog,
+      run,
+      problems,
+      readOnly,
+      keyboard,
+      testId,
+      onEdit,
+      onConnectError,
+      onOpenExec,
+      onSelectionChange,
+      onPaneDoubleClick,
+      onDropType,
+      nodeActions,
+    ],
+  );
   return (
-    <Ctx.Provider value={props}>
+    <Ctx.Provider value={value}>
       <ReactFlowProvider>
-        <CanvasInner {...props} />
+        <CanvasInner {...value} />
       </ReactFlowProvider>
     </Ctx.Provider>
   );

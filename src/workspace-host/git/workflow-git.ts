@@ -13,6 +13,9 @@ import { runGit } from './exec';
 /** Pathspecs of every snapshot and diff: Oxytocin's own folder is never part of a run's changes. */
 const OXY_EXCLUDE = [':(exclude,glob)**/.oxy/**'];
 
+/** Diffs are read by Oxytocin, not shown in a terminal: no external diff tools, no textconv filters. */
+const DIFF_FLAGS = ['--no-ext-diff', '--no-textconv'];
+
 async function git(
   gitPath: string,
   cwd: string,
@@ -59,7 +62,14 @@ export async function snapshot(o: { gitPath: string; cwd: string; tmpDir: string
   try {
     await copyFile(realIndex, tmp).catch(() => undefined);
     const env = { GIT_INDEX_FILE: tmp };
-    await gitOk(o.gitPath, top, ['add', '-A', '--', ':/', ...OXY_EXCLUDE], { env, timeoutMs: 300_000 });
+    const add = ['add', '-A', '--', ':/', ...OXY_EXCLUDE];
+    // A file that vanishes while `add` scans (an editor's temp file, a build, a running agent) fails the call:
+    // the next attempt sees the tree without it.
+    for (let attempt = 1; ; attempt++) {
+      const r = await git(o.gitPath, top, add, { env, timeoutMs: 300_000 });
+      if (r.code === 0) break;
+      if (attempt === 3) throw new OxyError('UNAVAILABLE', `git add failed: ${(r.err || r.out).trim().slice(0, 800)}`);
+    }
     const tree = (await gitOk(o.gitPath, top, ['write-tree'], { env })).trim();
     const head = await git(o.gitPath, top, ['rev-parse', '--verify', '--quiet', 'HEAD']);
     const headSha = head.code === 0 ? head.out.trim() : null;
@@ -90,8 +100,8 @@ export async function diffFiles(o: {
 }): Promise<WorkflowChange[]> {
   const range = [o.base, o.head];
   const [names, nums] = await Promise.all([
-    gitOk(o.gitPath, o.cwd, ['diff', '--relative', '-z', '--name-status', '-M', ...range]),
-    gitOk(o.gitPath, o.cwd, ['diff', '--relative', '-z', '--numstat', '-M', ...range]),
+    gitOk(o.gitPath, o.cwd, ['diff', ...DIFF_FLAGS, '--relative', '-z', '--name-status', '-M', ...range]),
+    gitOk(o.gitPath, o.cwd, ['diff', ...DIFF_FLAGS, '--relative', '-z', '--numstat', '-M', ...range]),
   ]);
   const files = new Map<string, WorkflowChange>();
   const parts = names.split('\0');
@@ -129,7 +139,10 @@ export async function diffFiles(o: {
     .sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** The unified diff between two trees, capped at `maxBytes` (paths relative to `cwd`). */
+/**
+ * The unified diff between two trees, capped at `maxBytes` (paths relative to `cwd`). A diff too large to read at
+ * all is reported as truncated with a note; any other failure throws (an empty patch would read as "no changes").
+ */
 export async function diffPatch(o: {
   gitPath: string;
   cwd: string;
@@ -137,16 +150,26 @@ export async function diffPatch(o: {
   head: string;
   maxBytes: number;
 }): Promise<{ patch: string; truncated: boolean }> {
-  const r = await runGit(o.gitPath, ['diff', '--relative', '-M', o.base, o.head, '--', '.', ...OXY_EXCLUDE], {
-    cwd: o.cwd,
-    timeoutMs: 60_000,
-    maxBuffer: Math.max(o.maxBytes * 4, 1024 * 1024),
-  }).catch(() => null);
-  if (!r || r.code !== 0) return { patch: '', truncated: false };
-  const text = r.stdout.toString('utf8');
-  return text.length > o.maxBytes
-    ? { patch: `${text.slice(0, o.maxBytes)}\n[… diff truncated]\n`, truncated: true }
-    : { patch: text, truncated: false };
+  const maxBuffer = Math.max(o.maxBytes * 4, 4 * 1024 * 1024);
+  const r = await runGit(
+    o.gitPath,
+    ['diff', ...DIFF_FLAGS, '--relative', '-M', o.base, o.head, '--', '.', ...OXY_EXCLUDE],
+    { cwd: o.cwd, timeoutMs: 60_000, maxBuffer },
+  ).catch((e: unknown) => {
+    if (e instanceof OxyError && e.code === 'INTERNAL') return null;
+    throw e;
+  });
+  if (!r)
+    return {
+      patch: `[The diff is larger than ${Math.round(maxBuffer / 1024 / 1024)} MB and is not shown; read the files instead.]\n`,
+      truncated: true,
+    };
+  if (r.code !== 0) throw new OxyError('UNAVAILABLE', `git diff failed: ${r.stderr.trim().slice(0, 800)}`);
+  // The cap counts bytes; the cut is moved back to the start of a UTF-8 character.
+  if (r.stdout.length <= o.maxBytes) return { patch: r.stdout.toString('utf8'), truncated: false };
+  let end = o.maxBytes;
+  while (end > 0 && (r.stdout[end]! & 0xc0) === 0x80) end--;
+  return { patch: `${r.stdout.subarray(0, end).toString('utf8')}\n[… diff truncated]\n`, truncated: true };
 }
 
 /** A file's text in a tree (path relative to `cwd`; null: missing, binary or too large). */
@@ -168,6 +191,8 @@ export async function fileInTree(o: {
 
 /** The tree of a ref, or of the merge base of HEAD and a ref. */
 export async function refTree(o: { gitPath: string; cwd: string; ref: string; mergeBase: boolean }): Promise<string> {
+  // The ref can come from an agent's output: it is never read as an option.
+  if (o.ref.startsWith('-') || /[\s\0]/.test(o.ref)) throw new OxyError('INVALID', `Not a Git ref: ${o.ref}`);
   let commit = o.ref;
   if (o.mergeBase) commit = (await gitOk(o.gitPath, o.cwd, ['merge-base', 'HEAD', o.ref])).trim();
   return (await gitOk(o.gitPath, o.cwd, ['rev-parse', '--verify', `${commit}^{tree}`])).trim();
@@ -204,20 +229,15 @@ export async function commitCheck(o: {
       sha,
       error: 'HEAD moved by more than one commit, or the commit is not on top of the previous HEAD (amend, rebase?).',
     };
+  // The commit is checked across the whole repository: in a project subfolder, a file committed outside the folder
+  // is not one of the run's changes either. Paths are made relative to the project for the report.
+  const prefix = (await gitOk(o.gitPath, o.cwd, ['rev-parse', '--show-prefix'])).trim();
   const files = (
-    await gitOk(o.gitPath, o.cwd, [
-      'diff-tree',
-      '--no-commit-id',
-      '--name-only',
-      '-r',
-      '--relative',
-      '-z',
-      '--root',
-      sha,
-    ])
+    await gitOk(o.gitPath, o.cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', '--root', sha])
   )
     .split('\0')
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((f) => (prefix && f.startsWith(prefix) ? f.slice(prefix.length) : prefix ? `/${f}` : f));
   const message = (await gitOk(o.gitPath, o.cwd, ['log', '-1', '--format=%B', sha])).trim();
   const allowed = new Set(o.allowed);
   const extra = files.filter((f) => !allowed.has(f));

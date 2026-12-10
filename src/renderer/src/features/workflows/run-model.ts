@@ -1,6 +1,15 @@
 import type { Catalog } from '@shared/workflows/catalog';
 import { nodeTitleOf } from '@shared/workflows/engine';
-import type { NodeExecution, NodeStatus, RunStatus, WorkflowRun } from '@shared/workflows/schema';
+import type {
+  AgentSpec,
+  NodeExecution,
+  NodeStatus,
+  RunStatus,
+  Workflow,
+  WorkflowNode,
+  WorkflowRun,
+} from '@shared/workflows/schema';
+import { resolveAgent } from '@shared/workflows/validate';
 
 /** Pure helpers for run mode (node states, labels). */
 
@@ -87,4 +96,23 @@ export function formatElapsed(ms: number): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${s % 60}s`;
   return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/**
+ * The command lines a run adds to its agents' CLIs (custom commands, extra arguments), by node. A workflow file can
+ * come from anyone (import): the run dialog shows them before anything runs.
+ */
+export function customCommands(
+  wf: Workflow,
+  agentNodes: readonly WorkflowNode[],
+  overrides: Record<string, AgentSpec>,
+): { node: WorkflowNode; text: string }[] {
+  return agentNodes.flatMap((n) => {
+    const spec = overrides[n.id] ?? resolveAgent(wf, n);
+    const parts = [
+      ...(spec.launch === 'custom' && spec.customCommand ? [spec.customCommand] : []),
+      ...(spec.extraArgs?.length ? [`extra arguments: ${spec.extraArgs.join(' ')}`] : []),
+    ];
+    return parts.length ? [{ node: n, text: parts.join(' · ') }] : [];
+  });
 }

@@ -2,7 +2,7 @@ import '../ensemble/ensemble.css';
 import './workflows.css';
 import type { IDockviewPanelProps } from 'dockview-react';
 import { AlertTriangle, FileInput, Network, PanelLeft, Play, Plus } from 'lucide-react';
-import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { builtinCatalog, type Catalog } from '@shared/workflows/catalog';
 import { NODE_CATEGORIES, type WorkflowRun } from '@shared/workflows/schema';
 import { cn } from '../../lib/cn';
@@ -170,17 +170,22 @@ function RunHistory({ projectId }: { projectId: string }) {
   );
 }
 
-/** The width of an element (0 until measured). */
-function useWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
+/**
+ * Whether an element is at least `min` wide (null until it has a size, e.g. while its panel is hidden). Measured
+ * before the first paint, and re-rendered only when the answer changes (not on every pixel of a resize).
+ */
+function useWideEnough(ref: RefObject<HTMLElement | null>, min: number): boolean | null {
+  const [wide, setWide] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
+    const update = (width: number) => setWide(width > 0 ? width >= min : null);
+    update(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver(([entry]) => update(entry?.contentRect.width ?? 0));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
-  return width;
+  }, [ref, min]);
+  return wide;
 }
 
 /** Below this panel width the sidebar starts collapsed (the canvas needs the room). */
@@ -199,9 +204,9 @@ export function WorkflowsPanel({ params }: IDockviewPanelProps<WorkflowsPanelPar
   const run = runId ? runs[runId] : undefined;
   const [runDialog, setRunDialog] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const width = useWidth(rootRef);
+  const wide = useWideEnough(rootRef, WIDE_PANEL);
   const [sidebarChoice, setSidebarChoice] = useState<boolean | null>(null);
-  const sidebar = sidebarChoice ?? (width === 0 || width >= WIDE_PANEL);
+  const sidebar = sidebarChoice ?? wide ?? true;
 
   const selected = openId && library.some((e) => e.workflow.id === openId) ? openId : null;
   useEffect(() => {
@@ -230,6 +235,7 @@ export function WorkflowsPanel({ params }: IDockviewPanelProps<WorkflowsPanelPar
       className="flex h-full min-h-0 flex-col bg-surface"
       data-testid="wf-panel"
       data-project-id={projectId}
+      data-measured={wide !== null}
     >
       <div className="flex flex-none items-center gap-2 border-b border-line-subtle px-2 py-1.5">
         <IconButton

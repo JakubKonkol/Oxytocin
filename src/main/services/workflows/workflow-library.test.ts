@@ -35,6 +35,10 @@ describe('WorkflowLibrary', () => {
     expect(copy).toMatchObject({ builtin: false, name: 'Feature (copy)' });
     expect(copy.id).not.toBe('feature');
 
+    // Names Windows reserves for devices never become file names.
+    expect((await lib.create('Con')).id).toBe('con-workflow');
+    await expect(lib.save({ ...wf, id: 'nul' })).rejects.toThrow('cannot be a file name on Windows');
+
     await lib.remove(wf.id);
     expect(lib.get(wf.id)).toBeUndefined();
     await expect(lib.remove('feature')).rejects.toThrow();

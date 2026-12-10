@@ -11,7 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { withScratchpadText } from '@shared/domain/ui-state';
 import type { Catalog } from '@shared/workflows/catalog';
 import { nodeTitleOf } from '@shared/workflows/engine';
@@ -233,49 +233,62 @@ function ResultsPanel({ run, onClose }: { run: WorkflowRun; onClose: () => void 
   );
 }
 
+/** The run's elapsed time: its own clock, so only this text re-renders every second. */
+function Elapsed({ run }: { run: WorkflowRun }) {
+  const now = useNow(isActiveRunStatus(run.status));
+  const elapsed = run.startedAt ? (run.endedAt ?? now) - run.startedAt : 0;
+  return elapsed > 0 ? <span className="flex-none text-small text-fg-muted">{formatElapsed(elapsed)}</span> : null;
+}
+
 /** Run mode: the frozen workflow with live node states, the needs bar, the node drawer and the results (ui.md §9). */
 export function RunView({ run, catalog }: { run: WorkflowRun; catalog: Catalog }) {
   const active = isActiveRunStatus(run.status);
-  const now = useNow(active);
   const drawerKey = useWorkflowsStore((s) => s.drawer[run.id] ?? null);
   const [approval, setApproval] = useState<string | null>(null);
   const [resultsClosed, setResultsClosed] = useState(false);
   const back = () => useWorkflowsStore.getState().showRun(run.projectId, null);
-  const elapsed = run.startedAt ? (run.endedAt ?? now) - run.startedAt : 0;
   const approvalExec = approval ? run.executions[approval] : undefined;
+  // The dialog belongs to one wait: once the node stops waiting (decided elsewhere), it does not open again by itself.
+  if (approval && approvalExec?.status !== 'waiting-user') setApproval(null);
 
-  const nodeActions = (_nodeId: string, x: NodeExecution | undefined) => {
-    if (!x || !active) return null;
-    if (x.status === 'waiting-user' && run.needs.some((n) => n.kind === 'approval' && n.key === x.key))
-      return (
-        <Button
-          size="sm"
-          variant="primary"
-          className="nodrag self-start"
-          data-testid="wf-node-review"
-          onClick={(e) => {
-            e.stopPropagation();
-            setApproval(x.key);
-          }}
-        >
-          Review
-        </Button>
-      );
-    if (x.status === 'failed')
-      return (
-        <Button
-          size="sm"
-          className="nodrag self-start"
-          onClick={(e) => {
-            e.stopPropagation();
-            void runCommand(run.id, { type: 'retry', key: x.key });
-          }}
-        >
-          <RotateCcw size={12} /> Retry
-        </Button>
-      );
-    return null;
-  };
+  const runId = run.id;
+  const needs = run.needs;
+  const openExec = useCallback((key: string) => useWorkflowsStore.getState().setDrawer(runId, key), [runId]);
+  const nodeActions = useCallback(
+    (_nodeId: string, x: NodeExecution | undefined) => {
+      if (!x || !active) return null;
+      if (x.status === 'waiting-user' && needs.some((n) => n.kind === 'approval' && n.key === x.key))
+        return (
+          <Button
+            size="sm"
+            variant="primary"
+            className="nodrag self-start"
+            data-testid="wf-node-review"
+            onClick={(e) => {
+              e.stopPropagation();
+              setApproval(x.key);
+            }}
+          >
+            Review
+          </Button>
+        );
+      if (x.status === 'failed')
+        return (
+          <Button
+            size="sm"
+            className="nodrag self-start"
+            onClick={(e) => {
+              e.stopPropagation();
+              void runCommand(runId, { type: 'retry', key: x.key });
+            }}
+          >
+            <RotateCcw size={12} /> Retry
+          </Button>
+        );
+      return null;
+    },
+    [active, needs, runId],
+  );
 
   return (
     <div
@@ -292,7 +305,7 @@ export function RunView({ run, catalog }: { run: WorkflowRun; catalog: Catalog }
         <span className={cn('flex-none text-small font-semibold', statusClass(run))} data-testid="wf-run-status">
           {RUN_STATUS_LABELS[run.status]}
         </span>
-        {elapsed > 0 && <span className="flex-none text-small text-fg-muted">{formatElapsed(elapsed)}</span>}
+        <Elapsed run={run} />
         {run.costUsd ? (
           <span className="flex-none text-small text-fg-muted" data-testid="wf-run-cost">
             {formatCost(run.costUsd)}
@@ -399,7 +412,7 @@ export function RunView({ run, catalog }: { run: WorkflowRun; catalog: Catalog }
           run={run}
           problems={NO_PROBLEMS}
           readOnly
-          onOpenExec={(key) => useWorkflowsStore.getState().setDrawer(run.id, key)}
+          onOpenExec={openExec}
           nodeActions={nodeActions}
         />
         {drawerKey ? (

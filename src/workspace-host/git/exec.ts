@@ -17,6 +17,18 @@ export interface GitResult {
   code: number;
 }
 
+/**
+ * Variables that point git at another repository or index. Oxytocin started from a git hook or a tool inherits
+ * them; every call names its repository by `cwd`, so they are dropped (a caller can still pass its own).
+ */
+const REPO_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY'];
+
+function baseEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const k of REPO_ENV) delete env[k];
+  return env;
+}
+
 /** Arguments every git call starts with. */
 export const GIT_BASE_ARGS = ['--no-optional-locks', '-c', 'core.quotepath=false', '-c', 'color.ui=false'];
 
@@ -36,7 +48,7 @@ export function runGit(gitPath: string, args: readonly string[], opts: GitExecOp
       child = spawn(gitPath, [...GIT_BASE_ARGS, ...args], {
         cwd: opts.cwd,
         env: {
-          ...process.env,
+          ...baseEnv(),
           ...opts.env,
           GIT_OPTIONAL_LOCKS: '0',
           GIT_TERMINAL_PROMPT: '0',
