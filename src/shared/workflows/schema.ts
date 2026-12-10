@@ -90,6 +90,11 @@ export type BuiltinExecutorId = (typeof BUILTIN_EXECUTORS)[number];
 export const AgentSpecSchema = z.looseObject({
   /** A CLI id (`claude-code`, `codex`, …). */
   launch: EnsembleCliSchema,
+  /**
+   * Settings → AI agents: the added account (`ai:account:<id>`) or API profile (`ai:profile:<id>`) the CLI runs
+   * with. Empty: the CLI's own sign-in.
+   */
+  launchId: z.string().startsWith('ai:').max(200).optional(),
   /** Empty: the CLI's default. */
   model: z.string().trim().max(200).optional(),
   /** Empty: the model's default. */

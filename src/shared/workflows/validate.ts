@@ -21,6 +21,8 @@ export interface ValidationEnv {
   mcp?: { enabled: boolean; running: boolean };
   /** Installed CLIs (missing: unknown). */
   clis?: Partial<Record<EnsembleCli, boolean>>;
+  /** Settings → AI agents accounts and API profiles (launch ids) the workflow uses, and whether they exist. */
+  aiLaunches?: Record<string, boolean>;
 }
 
 /** The agent an agent node runs with: its own, else the workflow default. */
@@ -188,7 +190,16 @@ export function validate(wf: Workflow, catalog: Catalog, env: ValidationEnv = {}
         err(`${title(n, catalog)} continues ${title(from, catalog)}'s session: both need the same CLI.`, {
           nodeId: n.id,
         });
+      else if (resolveAgent(wf, from).launchId !== spec.launchId)
+        err(`${title(n, catalog)} continues ${title(from, catalog)}'s session: both need the same account.`, {
+          nodeId: n.id,
+        });
     }
+    if (spec.launchId && env.aiLaunches?.[spec.launchId] === false)
+      err(
+        `${title(n, catalog)}: its AI agent account or API profile no longer exists (Settings → AI agents). Pick another agent.`,
+        { nodeId: n.id },
+      );
     if (env.clis && env.clis[spec.launch] === false)
       warn(`${CLI_INFO[spec.launch].displayName} is not installed (${title(n, catalog)}).`, { nodeId: n.id });
   }

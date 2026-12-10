@@ -30,6 +30,10 @@ class Harness {
   private agentListener: ((list: AgentInfoWithTerminal[]) => void) | undefined;
   readonly tokenOf = new Map<string, string>();
   readonly pastes: { terminalId: string; text: string }[] = [];
+  /** The environment each agent terminal was started with. */
+  readonly envs: Record<string, string | null>[] = [];
+  /** Settings → AI agents: added accounts and API profiles by launch id. */
+  readonly aiLaunches = new Map<string, Record<string, string | null>>();
   scratchpad = '# Notes\n\nSome scratchpad text.\n';
   service!: WorkflowService;
   handler: Handler = () => Promise.resolve();
@@ -55,6 +59,7 @@ class Harness {
           this.creating++;
           if (this.createGate) await this.createGate;
           const id = `t${++this.n}`;
+          this.envs.push(req.env ?? {});
           const info = { id, state: 'running', projectId: req.projectId } as unknown as TerminalInfo;
           this.terminals.set(id, info);
           const token = req.env?.[WORKFLOW_TOKEN_ENV] ?? '';
@@ -129,6 +134,10 @@ class Harness {
         endSessions: () => {},
       },
       detect: () => Promise.resolve({ installed: true }),
+      aiAgents: {
+        exists: (id) => Promise.resolve(this.aiLaunches.has(id)),
+        prepare: (id) => Promise.resolve(this.aiLaunches.has(id) ? { env: this.aiLaunches.get(id)! } : undefined),
+      },
       scratchpad: { get: () => this.scratchpad, set: (_p, t) => void (this.scratchpad = t) },
       notify: () => {},
       platform: 'linux',
@@ -365,5 +374,37 @@ describe('WorkflowService', () => {
     await h.service.command(second.id, { type: 'stop' });
     const answer = (await asked) as { content: { text?: string }[] };
     expect(textOf(answer as Parameters<typeof textOf>[0])).toContain('No answer');
+  });
+
+  it('starts an agent on an added account from Settings → AI agents; a removed one is reported before the run', async () => {
+    h.aiLaunches.set('ai:account:work', {
+      CLAUDE_CONFIG_DIR: '/accounts/work',
+      ANTHROPIC_API_KEY: null,
+      CLAUDE_CODE_OAUTH_TOKEN: null,
+    });
+    const base = builtinWorkflow('spec-only')!;
+    const workflow = {
+      ...base,
+      defaults: { ...base.defaults, agent: { launch: 'claude-code' as const, launchId: 'ai:account:work' } },
+    };
+    h.handler = () => new Promise(() => undefined);
+    const run = await h.service.start({ projectId: 'p', workflow, inputs: { input: 'Add a login page' } });
+    await h.waitFor(run.id, (x) => x.executions['specs']?.agent?.terminalId !== undefined, 'the agent');
+    // The account's environment, with Oxytocin's own variables on top.
+    expect(h.envs[0]).toMatchObject({
+      CLAUDE_CONFIG_DIR: '/accounts/work',
+      ANTHROPIC_API_KEY: null,
+      CLAUDE_CODE_OAUTH_TOKEN: null,
+    });
+    expect(h.envs[0]![WORKFLOW_TOKEN_ENV]).toBeTruthy();
+    expect(h.service.get(run.id)!.executions['specs']!.agent!.spec.launchId).toBe('ai:account:work');
+    await h.service.command(run.id, { type: 'stop' });
+
+    h.aiLaunches.clear();
+    const problems = await h.service.check('p', workflow);
+    expect(problems.find((p) => p.severity === 'error')?.message).toContain('account or API profile no longer exists');
+    await expect(h.service.start({ projectId: 'p', workflow, inputs: { input: 'Again' } })).rejects.toThrow(
+      'no longer exists',
+    );
   });
 });

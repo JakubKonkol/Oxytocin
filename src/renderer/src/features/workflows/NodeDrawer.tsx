@@ -1,6 +1,6 @@
 import { BellRing, PanelTopOpen, RotateCcw, SkipForward, X } from 'lucide-react';
 import { useState } from 'react';
-import { CLI_INFO } from '@shared/ensemble/clis';
+import { agentChoiceLabel } from '@shared/workflows/agent-choices';
 import type { Catalog } from '@shared/workflows/catalog';
 import { inputDef, outputDef } from '@shared/workflows/graph';
 import { isActiveRunStatus, type WorkflowRun } from '@shared/workflows/schema';
@@ -13,6 +13,7 @@ import { notify } from '../../ui/Toast';
 import { revealTerminal } from '../attention/reveal';
 import { useNow } from '../ensemble/ui';
 import { TerminalView } from '../terminals/TerminalView';
+import { useAiAgentsState } from './agent-picker';
 import { PortValueView } from './parts';
 import { execsOf, execTitle, formatCost, formatElapsed, NODE_STATUS_LABELS } from './run-model';
 import { errorText } from './workflows-actions';
@@ -50,6 +51,7 @@ export function NodeDrawer({ run, execKey, catalog }: { run: WorkflowRun; execKe
   const terminal = useTerminalsStore((s) => (terminalId ? s.terminals[terminalId] : undefined));
   const running = x?.status === 'running' || x?.status === 'starting';
   const now = useNow(running);
+  const aiState = useAiAgentsState();
   const close = () => useWorkflowsStore.getState().setDrawer(run.id, null);
   if (!x) return null;
   const node = run.workflow.nodes.find((n) => n.id === x.nodeId);
@@ -74,7 +76,7 @@ export function NodeDrawer({ run, execKey, catalog }: { run: WorkflowRun; execKe
             {NODE_STATUS_LABELS[x.status]}
             {x.startedAt ? ` · ${formatElapsed((x.endedAt ?? now) - x.startedAt)}` : ''}
             {x.agent?.costUsd ? ` · ${formatCost(x.agent.costUsd)}` : ''}
-            {spec ? ` · ${CLI_INFO[spec.launch].displayName}${spec.model ? ` · ${spec.model}` : ''}` : ''}
+            {spec ? ` · ${agentChoiceLabel(aiState, spec)}${spec.model ? ` · ${spec.model}` : ''}` : ''}
           </span>
         </div>
         {iterations.length > 1 && (

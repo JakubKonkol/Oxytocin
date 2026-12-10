@@ -95,6 +95,20 @@ describe('validation', () => {
     expect(validate(wf, catalog).some((p) => p.message.includes('continue the session'))).toBe(true);
   });
 
+  it('a session continuation needs the same account; a removed account or profile is an error', () => {
+    const wf = clone('bugfix');
+    wf.defaults.agent = { ...wf.defaults.agent, launchId: 'ai:account:work' };
+    wf.nodes.find((n) => n.id === 'implement')!.agent = { launch: 'claude-code' };
+    expect(validate(wf, catalog).some((p) => p.message.includes('same account'))).toBe(true);
+    wf.nodes.find((n) => n.id === 'implement')!.agent = 'inherit';
+    expect(validate(wf, catalog).some((p) => p.message.includes('same account'))).toBe(false);
+    const gone = validate(wf, catalog, { aiLaunches: { 'ai:account:work': false } });
+    expect(gone.some((p) => p.severity === 'error' && p.message.includes('no longer exists'))).toBe(true);
+    expect(validate(wf, catalog, { aiLaunches: { 'ai:account:work': true } }).some((p) => p.severity === 'error')).toBe(
+      false,
+    );
+  });
+
   it('reports an unknown node type and a loop stopping on a node outside it', () => {
     const wf = clone('feature');
     wf.nodes.push({ id: 'x', type: 'custom.gone', typeVersion: 1, pos: [0, 0], mode: 'active', widgets: {} });

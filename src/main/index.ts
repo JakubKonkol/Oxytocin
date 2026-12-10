@@ -1129,6 +1129,10 @@ function bootstrap(): void {
       endSessions: (token) => mcpHub.endWorkflowSessions(token),
     },
     detect: (command) => detectCommand(command, () => shellEnv),
+    aiAgents: {
+      exists: (launchId) => aiAgentsReady.then(() => aiAgents.launchProfile(launchId) !== undefined),
+      prepare: (launchId) => aiAgentsReady.then(() => aiAgents.prepareLaunch(launchId)),
+    },
     scratchpad: {
       get: (projectId) => scratchpadText(uiState.get().scratchpad, projectId),
       set: (projectId, text) => workflowsScratchpad?.(projectId, text),

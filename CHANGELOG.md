@@ -3,6 +3,16 @@
 All notable changes to Oxytocin are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/)
 and the project uses [Semantic Versioning](https://semver.org/) (0.x until the plugin API is stable).
 
+## [Unreleased]
+
+### Changed
+
+- **Workflows: the agent pickers list your AI agents.** The agent picker of a node, the default agent in workflow
+  settings and the per-run agents in the run dialog show the same list as the workspace's "+" menu (*Settings → AI
+  agents*): detected agents with their account, added accounts (e.g. *Claude Code · Work*) and API profiles, instead
+  of a plain list of CLIs. A node on an added account or API profile runs with its sign-in or API; an account or
+  profile removed since is reported before the run starts.
+
 ## [0.9.20] - 2026-12-10
 
 ### Added

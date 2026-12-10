@@ -1,12 +1,12 @@
 import { Settings2 } from 'lucide-react';
 import { useState } from 'react';
 import { CLI_INFO } from '@shared/ensemble/clis';
+import { choiceValue, withAgentChoice } from '@shared/workflows/agent-choices';
 import type { AgentSpec, Workflow } from '@shared/workflows/schema';
 import { Button } from '../../ui/Button';
 import { AppDialog } from '../../ui/Dialog';
 import { inputSized, ModelPicker } from '../ensemble/ui';
-
-const CLIS = Object.values(CLI_INFO).filter((c) => c.cli !== 'custom');
+import { AgentOptions, useAgentChoices } from './agent-picker';
 
 const num = (v: string): number | undefined => {
   const n = Number(v);
@@ -31,6 +31,8 @@ export function SettingsDialog({
     setDraft({ ...draft, settings: { ...draft.settings, ...patch } });
   const agent = draft.defaults.agent;
   const setAgent = (a: AgentSpec) => setDraft({ ...draft, defaults: { ...draft.defaults, agent: a } });
+  const choices = useAgentChoices(agent);
+  const profile = !!agent.launchId?.startsWith('ai:profile:');
   const label = 'w-44 flex-none text-ui text-fg-secondary';
   return (
     <AppDialog
@@ -87,21 +89,24 @@ export function SettingsDialog({
             aria-label="Default agent"
             data-testid="wf-settings-agent"
             className={inputSized}
-            value={agent.launch}
-            onChange={(e) => setAgent({ ...agent, launch: e.target.value as AgentSpec['launch'], model: undefined })}
+            value={choiceValue(agent)}
+            onChange={(e) => {
+              const choice = choices.find((c) => c.value === e.target.value);
+              if (choice) setAgent(withAgentChoice(agent, choice));
+            }}
           >
-            {CLIS.map((c) => (
-              <option key={c.cli} value={c.cli}>
-                {c.displayName}
-              </option>
-            ))}
+            <AgentOptions choices={choices} />
           </select>
-          <ModelPicker
-            cli={agent.launch}
-            value={agent.model}
-            onChange={(model) => setAgent({ ...agent, model })}
-            className="min-w-0 flex-1"
-          />
+          {profile ? (
+            <span className="min-w-0 flex-1 truncate text-small text-fg-muted">The API profile sets the model.</span>
+          ) : (
+            <ModelPicker
+              cli={agent.launch}
+              value={agent.model}
+              onChange={(model) => setAgent({ ...agent, model })}
+              className="min-w-0 flex-1"
+            />
+          )}
           {CLI_INFO[agent.launch].efforts.length > 0 && (
             <select
               aria-label="Effort"

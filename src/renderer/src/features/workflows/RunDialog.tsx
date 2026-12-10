@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CLI_INFO } from '@shared/ensemble/clis';
 import { scratchpadText } from '@shared/domain/ui-state';
 import { type Catalog, str, widgetValue } from '@shared/workflows/catalog';
+import { choiceValue, withAgentChoice, workflowAgentChoices } from '@shared/workflows/agent-choices';
 import type { AgentSpec, NodeMode, Workflow } from '@shared/workflows/schema';
 import { hasErrors, type Problem, resolveAgent, title } from '@shared/workflows/validate';
 import { ipc } from '../../lib/ipc-client';
@@ -11,11 +12,10 @@ import { useUiStore } from '../../stores/ui-store';
 import { Button } from '../../ui/Button';
 import { AppDialog } from '../../ui/Dialog';
 import { inputSized, ModelPicker } from '../ensemble/ui';
+import { AgentOptions, useAiAgentsState } from './agent-picker';
 import { customCommands } from './run-model';
 import { errorText } from './workflows-actions';
 import { useWorkflowsStore } from './workflows-store';
-
-const CLIS = Object.values(CLI_INFO).filter((c) => c.cli !== 'custom');
 
 /** The run dialog: inputs asked at run, optional steps, agent overrides for this run (ui.md §8). */
 export function RunDialog({
@@ -52,6 +52,7 @@ export function RunDialog({
     Object.fromEntries(optional.map((n) => [n.id, n.mode === 'active'])),
   );
   const [agents, setAgents] = useState<Record<string, AgentSpec>>({});
+  const aiState = useAiAgentsState();
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -194,27 +195,35 @@ export function RunDialog({
             {agentNodes.map((n) => {
               const spec = agents[n.id] ?? resolveAgent(wf, n);
               const set = (next: AgentSpec) => setAgents({ ...agents, [n.id]: next });
+              const choices = workflowAgentChoices(aiState, spec);
+              const profile = !!spec.launchId?.startsWith('ai:profile:');
               return (
                 <div key={n.id} className="flex items-center gap-2" data-testid="wf-run-agent" data-node-id={n.id}>
                   <span className="w-32 flex-none truncate text-ui text-fg">{title(n, catalog)}</span>
                   <select
                     aria-label="Agent"
-                    className={inputSized}
-                    value={spec.launch}
-                    onChange={(e) => set({ launch: e.target.value as AgentSpec['launch'] })}
+                    className={`${inputSized} max-w-72`}
+                    data-testid={`wf-run-agent-${n.id}`}
+                    value={choiceValue(spec)}
+                    onChange={(e) => {
+                      const choice = choices.find((c) => c.value === e.target.value);
+                      if (choice) set(withAgentChoice(spec, choice));
+                    }}
                   >
-                    {CLIS.map((c) => (
-                      <option key={c.cli} value={c.cli}>
-                        {c.displayName}
-                      </option>
-                    ))}
+                    <AgentOptions choices={choices} />
                   </select>
-                  <ModelPicker
-                    cli={spec.launch}
-                    value={spec.model}
-                    onChange={(model) => set({ ...spec, model })}
-                    className="min-w-0 flex-1"
-                  />
+                  {profile ? (
+                    <span className="min-w-0 flex-1 truncate text-small text-fg-muted">
+                      The API profile sets the model.
+                    </span>
+                  ) : (
+                    <ModelPicker
+                      cli={spec.launch}
+                      value={spec.model}
+                      onChange={(model) => set({ ...spec, model })}
+                      className="min-w-0 flex-1"
+                    />
+                  )}
                   {CLI_INFO[spec.launch].efforts.length > 0 && (
                     <select
                       aria-label="Effort"

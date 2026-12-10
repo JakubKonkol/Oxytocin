@@ -28,6 +28,7 @@ import {
   useState,
 } from 'react';
 import { CLI_INFO } from '@shared/ensemble/clis';
+import { agentChoiceLabel, choiceValue, withAgentChoice, workflowAgentChoices } from '@shared/workflows/agent-choices';
 import { type Catalog, str, widgetValue } from '@shared/workflows/catalog';
 import { inputDef, outputType } from '@shared/workflows/graph';
 import type {
@@ -43,6 +44,7 @@ import type {
 import { canConnect, type PortType, typeColorVar } from '@shared/workflows/types';
 import { resolveAgent, type Problem } from '@shared/workflows/validate';
 import { cn } from '../../lib/cn';
+import { AgentOptions, useAiAgentsState } from './agent-picker';
 import { connect, removeLinks, removeNodes } from './editing';
 import { formatCost, latestExec, NODE_STATUS_LABELS, statusTone } from './run-model';
 
@@ -191,8 +193,6 @@ function WidgetRow({
   );
 }
 
-const CLIS = Object.values(CLI_INFO).filter((c) => c.cli !== 'custom');
-
 function AgentRows({
   node,
   wf,
@@ -207,6 +207,9 @@ function AgentRows({
   const inherit = !node.agent || node.agent === 'inherit';
   const spec = resolveAgent(wf, node);
   const info = CLI_INFO[spec.launch];
+  const state = useAiAgentsState();
+  const choices = workflowAgentChoices(state, spec);
+  const profile = !!spec.launchId?.startsWith('ai:profile:');
   const sel = 'nodrag h-6 min-w-0 flex-1 rounded-badge border border-line bg-input px-1.5 text-small text-fg';
   return (
     <div className="flex flex-col gap-1 border-b border-line-subtle pb-1.5">
@@ -217,45 +220,39 @@ function AgentRows({
           aria-label="Agent"
           data-testid={`wf-agent-${node.id}`}
           disabled={readOnly}
-          value={inherit ? 'inherit' : spec.launch}
-          onChange={(e) =>
-            onChange(
-              e.target.value === 'inherit'
-                ? 'inherit'
-                : {
-                    launch: e.target.value as AgentSpec['launch'],
-                    ...(spec.permissionMode ? { permissionMode: spec.permissionMode } : {}),
-                  },
-            )
-          }
+          value={inherit ? 'inherit' : choiceValue(spec)}
+          title={agentChoiceLabel(state, spec)}
+          onChange={(e) => {
+            const choice = choices.find((c) => c.value === e.target.value);
+            onChange(choice ? withAgentChoice(spec, choice) : 'inherit');
+          }}
         >
-          <option value="inherit">Workflow default · {CLI_INFO[wf.defaults.agent.launch].displayName}</option>
-          {CLIS.map((c) => (
-            <option key={c.cli} value={c.cli}>
-              {c.displayName}
-            </option>
-          ))}
+          <option value="inherit">Workflow default · {agentChoiceLabel(state, wf.defaults.agent)}</option>
+          <AgentOptions choices={choices} />
         </select>
       </label>
+      {!inherit && profile && <div className="truncate px-2.5 text-small text-fg-muted">model of the API profile</div>}
       {!inherit && (
         <>
-          <label className="flex items-center gap-2 px-2.5">
-            <span className="w-20 flex-none text-small text-fg-muted">model</span>
-            <select
-              className={sel}
-              aria-label="Model"
-              disabled={readOnly}
-              value={spec.model ?? ''}
-              onChange={(e) => onChange({ ...spec, model: e.target.value || undefined })}
-            >
-              <option value="">default</option>
-              {info.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.id}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!profile && (
+            <label className="flex items-center gap-2 px-2.5">
+              <span className="w-20 flex-none text-small text-fg-muted">model</span>
+              <select
+                className={sel}
+                aria-label="Model"
+                disabled={readOnly}
+                value={spec.model ?? ''}
+                onChange={(e) => onChange({ ...spec, model: e.target.value || undefined })}
+              >
+                <option value="">default</option>
+                {info.models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {info.efforts.length > 0 && (
             <label className="flex items-center gap-2 px-2.5">
               <span className="w-20 flex-none text-small text-fg-muted">effort</span>
@@ -279,7 +276,7 @@ function AgentRows({
       )}
       {inherit && (
         <div className="truncate px-2.5 text-small text-fg-muted">
-          {spec.model ?? 'default model'}
+          {spec.model ?? (profile ? 'model of the API profile' : 'default model')}
           {spec.effort ? ` · ${spec.effort}` : ''}
         </div>
       )}

@@ -31,7 +31,7 @@ const runs = (win: Page) => win.evaluate(() => window.oxy.invoke('workflows:runs
 
 async function readLog(
   file: string,
-): Promise<{ node: string; event: string; text?: string; round?: number; args?: string[] }[]> {
+): Promise<{ node: string; event: string; text?: string; round?: number; args?: string[]; configDir?: string }[]> {
   const text = await readFile(file, 'utf8').catch(() => '');
   return text
     .split('\n')
@@ -45,10 +45,38 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
   const claude = await claudeConfigDir();
   const dir = await mkdtemp(join(tmpdir(), 'oxy-e2e-wf-'));
   const log = join(dir, 'agents.jsonl');
+  // Settings → AI agents: Claude Code and an added account ("Work") that the Specs node runs on.
+  const home = await mkdtemp(join(tmpdir(), 'oxy-e2e-wf-home-'));
+  const accountHome = join(home, '.oxytocin', 'accounts', 'claude', 'work');
+  const userData = await mkdtemp(join(tmpdir(), 'oxy-e2e-'));
+  await writeFile(
+    join(userData, 'ai-agents.json'),
+    JSON.stringify({
+      version: 1,
+      detectedAt: Date.now(),
+      agents: [
+        {
+          id: 'claude',
+          name: 'Claude Code',
+          command: 'claude',
+          category: 'agent',
+          accounts: [{ label: 'me@example.com', method: 'oauth' }],
+        },
+      ],
+      accounts: [{ id: 'work', agent: 'claude', name: 'Work', home: accountHome, mode: 'isolated', createdAt: 1 }],
+    }),
+  );
   const { app, win } = await launchApp({
     project: repo,
+    userData,
     secondarySidebar: true,
-    env: { CLAUDE_CONFIG_DIR: claude.dir, FAKE_WORKFLOW_LOG: log, FAKE_WORKFLOW_SCRIPT: join(dir, 'script.json') },
+    env: {
+      HOME: home,
+      ...(process.platform === 'win32' ? { USERPROFILE: home } : {}),
+      CLAUDE_CONFIG_DIR: claude.dir,
+      FAKE_WORKFLOW_LOG: log,
+      FAKE_WORKFLOW_SCRIPT: join(dir, 'script.json'),
+    },
   });
   await writeFile(join(dir, 'script.json'), JSON.stringify({ Specs: [{ ask: 'CSV or XLSX?' }] }));
   try {
@@ -84,9 +112,20 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     await expect(editor.getByTestId('wf-dirty')).toBeHidden();
     await expect(editor.getByTestId('wf-validation')).toHaveAttribute('data-errors', '0');
 
-    // The run dialog asks for the input; the optional approval step is on.
+    // The agent picker lists the AI agents of Settings → AI agents, added accounts included.
+    const agent = editor.getByTestId('wf-agent-specs');
+    await expect(agent.locator('option')).toContainText([
+      /^Workflow default · Claude Code \(me@example\.com\)/,
+      'Claude Code (me@example.com)',
+      'Claude Code · Work (not signed in)',
+    ]);
+    await agent.selectOption('ai:account:work');
+    await expect(agent).toHaveValue('ai:account:work');
+
+    // The run dialog asks for the input; the optional approval step is on; the node runs on the account.
     await editor.getByTestId('wf-run').click();
     const dialog = win.getByTestId('wf-run-dialog');
+    await expect(dialog.getByTestId('wf-run-agent-specs')).toHaveValue('ai:account:work');
     await expect(dialog.getByTestId('wf-run-step-approve-spec')).toBeChecked();
     await dialog.getByTestId('wf-run-input-input').fill('Spec the CSV export of reports.');
     await dialog.getByTestId('wf-run-start').click();
@@ -135,8 +174,10 @@ test('Workflows (beta): the Spec only workflow is edited with Ctrl+B, run with t
     const [run] = await runs(win);
     expect(run).toMatchObject({ status: 'done', workflow: { id: 'spec-only' } });
     expect(gitIn(repo, 'status', '--porcelain')).not.toContain('.oxy');
-    // One agent session: the revision happened in the same process.
-    expect((await readLog(log)).filter((e) => e.event === 'start')).toHaveLength(1);
+    // One agent session: the revision happened in the same process, on the added account's folder.
+    const starts = (await readLog(log)).filter((e) => e.event === 'start');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]!.configDir).toBe(accountHome);
 
     // The drawer shows a node's outputs; the history lists the run.
     await view.getByTestId('wf-results-close').click();

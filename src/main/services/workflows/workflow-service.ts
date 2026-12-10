@@ -102,6 +102,12 @@ export interface WorkflowServiceDeps {
     endSessions(token: string): void;
   };
   detect(command: string): Promise<{ installed: boolean; version?: string; problem?: string }>;
+  /** Settings → AI agents: the added accounts and API profiles (`ai:account:<id>`, `ai:profile:<id>`). */
+  aiAgents?: {
+    exists(launchId: string): Promise<boolean>;
+    /** Sets the account up and returns the environment its CLI runs with (undefined: it no longer exists). */
+    prepare(launchId: string): Promise<{ env?: Record<string, string | null> } | undefined>;
+  };
   scratchpad: { get(projectId: string): string; set(projectId: string, text: string): void };
   notify(o: {
     title: string;
@@ -291,9 +297,13 @@ export class WorkflowService implements Disposable {
       : undefined;
     const mcp = this.deps.mcp.status();
     const launches = new Set<EnsembleCli>();
+    const aiLaunches: Record<string, boolean> = {};
     for (const n of wf.nodes) {
       const def = this.catalog.get(n.type);
-      if (def?.executor.kind === 'agent' && n.mode === 'active') launches.add(resolveAgent(wf, n).launch);
+      if (def?.executor.kind !== 'agent' || n.mode !== 'active') continue;
+      const spec = resolveAgent(wf, n);
+      launches.add(spec.launch);
+      if (spec.launchId) aiLaunches[spec.launchId] = (await this.deps.aiAgents?.exists(spec.launchId)) ?? false;
     }
     const clis: Partial<Record<EnsembleCli, boolean>> = {};
     for (const cli of launches)
@@ -303,6 +313,7 @@ export class WorkflowService implements Disposable {
       ...(isRepo !== undefined ? { isRepo } : {}),
       mcp: { enabled: mcp.enabled, running: mcp.running },
       clis,
+      aiLaunches,
     });
   }
 
@@ -688,6 +699,11 @@ export class WorkflowService implements Disposable {
       });
       await writeFile(promptFile, prompt);
       if (!readsPromptFile(spec.launch)) await writeNodeFile(root, runId, key, '', 'instructions.md', prompt);
+      // An added account or API profile: its environment (config folder, API and key) goes to the terminal.
+      const account = spec.launchId ? await this.deps.aiAgents?.prepare(spec.launchId) : undefined;
+      if (spec.launchId && !account)
+        throw new Error('Its AI agent account or API profile no longer exists (Settings → AI agents).');
+      const accountEnv = account?.env ?? {};
       const token = randomBytes(24).toString('base64url');
       const readOnly = !writes;
       const agent: EnsembleAgent = {
@@ -716,7 +732,9 @@ export class WorkflowService implements Disposable {
         mcpServerName: WORKFLOW_MCP_SERVER,
         tokenEnv: WORKFLOW_TOKEN_ENV,
         ...(node.type === 'oxy.research' ? { allowedTools: ['WebFetch', 'WebSearch'] } : {}),
-        ...(spec.launch === 'claude-code' ? { cliPermissionMode: await this.claudePermissionMode() } : {}),
+        ...(spec.launch === 'claude-code'
+          ? { cliPermissionMode: await this.claudePermissionMode(accountEnv['CLAUDE_CONFIG_DIR'] ?? undefined) }
+          : {}),
       };
       const launch = buildLaunch(agent, ctx);
       if (!launch.command) throw new Error(`No command for ${CLI_INFO[spec.launch].displayName}.`);
@@ -731,7 +749,7 @@ export class WorkflowService implements Disposable {
           projectId: run.projectId,
           cwd: root,
           userTitle: `${this.nodeTitle(run, x.nodeId)} · ${run.workflow.name}`.slice(0, 80),
-          env: launch.env,
+          env: { ...accountEnv, ...launch.env },
           background: true,
         },
         {
@@ -788,8 +806,9 @@ export class WorkflowService implements Disposable {
     );
   }
 
-  private async claudePermissionMode(): Promise<string | undefined> {
-    const dir = process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude');
+  /** The `defaultMode` of Claude Code's settings (of an added account: its config folder). */
+  private async claudePermissionMode(configDir?: string): Promise<string | undefined> {
+    const dir = configDir || process.env['CLAUDE_CONFIG_DIR'] || join(homedir(), '.claude');
     try {
       const json = JSON.parse(await readFile(join(dir, 'settings.json'), 'utf8')) as {
         permissions?: { defaultMode?: unknown };
