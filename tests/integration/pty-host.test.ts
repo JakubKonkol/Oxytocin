@@ -176,11 +176,15 @@ describe('PTY Host terminal sessions', () => {
     setup();
     // 60-char lines stay below the 80 columns so no PTY (ConPTY included) has to wrap them.
     const lines = 330_000;
-    const script = `const line = 'x'.repeat(54); let i = 0; function w() { while (i < ${lines}) { const ok = process.stdout.write(String(i).padStart(6, '0') + line + '\\n'); i++; if (!ok) { process.stdout.once('drain', w); return; } } } w();`;
+    // The program waits for Enter before it exits: it is the PTY's session leader, and when a session leader exits
+    // Linux discards what it wrote that was not read yet (beyond ~4 KB), which a slow renderer leaves behind.
+    const script = `const line = 'x'.repeat(54); let i = 0; function w() { while (i < ${lines}) { const ok = process.stdout.write(String(i).padStart(6, '0') + line + '\\n'); i++; if (!ok) { process.stdout.once('drain', w); return; } } process.stdout.write('ALL-WRITTEN\\n'); process.stdin.once('data', () => process.exit(0)); } w();`;
     const o = opts(['-e', script], { scrollback: 1000 });
     manager.spawn(o);
     const session = manager.get(o.id)!;
     const chunks: string[] = [];
+    let written = false;
+    let tail = '';
     let paused = 0;
     const origPause = ptys[0]!.pause.bind(ptys[0]);
     ptys[0]!.pause = () => {
@@ -192,13 +196,16 @@ describe('PTY Host terminal sessions', () => {
       send(m) {
         if (m.t !== 'data') return;
         chunks.push(m.data);
+        tail = (tail + m.data).slice(-64);
+        written ||= tail.includes('ALL-WRITTEN');
         const n = m.data.length;
         setTimeout(() => session.ack(n), 20);
       },
     };
     session.attach(sub);
-    await waitFor(() => exitOf(o.id) !== undefined, 90_000);
-    await new Promise((r) => setTimeout(r, 100));
+    await waitFor(() => written, 90_000);
+    manager.write(o.id, '\r');
+    await waitFor(() => exitOf(o.id) !== undefined, 10_000);
     const received = chunks.join('');
     expect(received.length).toBeGreaterThanOrEqual(lines * 61);
     // Platforms may add terminal control sequences (ConPTY); every line must still arrive, in order.

@@ -9,6 +9,7 @@ import { FlowController } from './flow-control';
 import { HeadlessMirror } from './headless-mirror';
 import type { Osc633 } from './osc-parsers';
 import { isAlive, killProcessTree } from './process-tree';
+import { deferExitDestroy } from './pty-drain';
 
 /** Ensemble pastes: slice size and the pause between slices. */
 const PASTE_CHUNK = 2048;
@@ -127,10 +128,13 @@ export class TerminalSession {
           }
         : { name: 'xterm-256color', cols: opts.cols, rows: opts.rows, cwd: opts.cwd, env: opts.env, encoding: 'utf8' };
     this.pty = deps.spawnPty(opts.file, opts.args, ptyOptions);
+    // The last output of a process that exits under load must not be cut off (see pty-drain.ts).
+    if (this.platform !== 'win32') deferExitDestroy(this.pty);
     this.flow = new FlowController({
       pause: () => this.pty.pause(),
       resume: () => this.pty.resume(),
       onTimeout: () => deps.logger.warn(`Terminal ${this.id}: no ACK for 5 s while paused; resuming`),
+      isAlive: () => isAlive(this.pty.pid),
     });
     this.shellIntegration = opts.shellIntegration ?? false;
     this.initialCommand = opts.initialCommand;

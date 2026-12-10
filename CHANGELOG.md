@@ -13,6 +13,12 @@ and the project uses [Semantic Versioning](https://semver.org/) (0.x until the p
   of a plain list of CLIs. A node on an added account or API profile runs with its sign-in or API; an account or
   profile removed since is reported before the run starts.
 
+### Fixed
+
+- **Terminals (macOS, Linux): the last output of a program that exits is no longer cut off.** When a program printed
+  a lot and exited while the terminal view was still catching up, its last lines could be missing. The terminal now
+  reads everything the program wrote before it closes.
+
 ## [0.9.20] - 2026-12-10
 
 ### Added

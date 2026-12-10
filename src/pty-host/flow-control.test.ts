@@ -63,6 +63,43 @@ describe('FlowController', () => {
     expect(fc.unacknowledged).toBe(0);
   });
 
+  it('resumes for good once the paused process has exited, so its last output is read', () => {
+    const pause = vi.fn();
+    const resume = vi.fn();
+    let alive = true;
+    const fc = new FlowController({
+      pause,
+      resume,
+      highWatermark: 100,
+      lowWatermark: 10,
+      ackTimeoutMs: 1000,
+      isAlive: () => alive,
+      exitCheckMs: 50,
+    });
+    fc.setAttached(true);
+    fc.onSent(150);
+    expect(pause).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(120);
+    expect(resume).not.toHaveBeenCalled();
+    alive = false;
+    vi.advanceTimersByTime(50);
+    expect(resume).toHaveBeenCalledOnce();
+    expect(fc.isPaused).toBe(false);
+    // The remaining output is not held back by ACKs any more.
+    fc.onSent(500);
+    expect(pause).toHaveBeenCalledOnce();
+    fc.dispose();
+  });
+
+  it('does not pause a process that has already exited', () => {
+    const pause = vi.fn();
+    const fc = new FlowController({ pause, resume: vi.fn(), highWatermark: 100, isAlive: () => false });
+    fc.setAttached(true);
+    fc.onSent(500);
+    expect(pause).not.toHaveBeenCalled();
+    expect(fc.isPaused).toBe(false);
+  });
+
   it('extends the timeout while ACKs keep arriving', () => {
     const { fc, resume } = make();
     fc.onSent(1000);
